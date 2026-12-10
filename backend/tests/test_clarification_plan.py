@@ -9,8 +9,8 @@ from app.engine.clarification_history import ClarificationHistory
 from app.engine.clarification_question_generator import generate_clarification_questions
 from app.engine.input_processor import prepare_original
 from app.engine.missing_decision_analyser import analyse_missing_decisions
-from app.schemas.analysis import MAX_ANSWERS, ClarificationAnswer, Priority, RequirementStatus
-from app.services.analysis_service import build_clarification_plan
+from app.schemas.analysis import MAX_ANSWERS, Analysis, ClarificationAnswer, Priority, RequirementStatus
+from app.services.analysis_service import build_analysis, build_clarification_plan
 
 
 class FixtureProvider:
@@ -167,3 +167,55 @@ def test_linked_answer_can_resolve_missing_decision_under_same_id():
     assert provider.status == RequirementStatus.CONFIRMED
     assert provider.evidence[0].source_id == revised.answers[0].source_id
     assert not any(item.id == question.id for item in updated.questions)
+
+
+def test_offline_pipeline_returns_validated_analysis_and_regenerates_from_history():
+    original_text = "Build a portfolio website. Include Home and Contact pages. Deliver ASAP.\r\n"
+    source = prepare_original(original_text)
+    history = ClarificationHistory((source,))
+    provider = FixtureProvider([
+        ("deliverables", "Build a portfolio website."),
+        ("deliverables", "Include Home and Contact pages."),
+        ("timeline", "Deliver ASAP."),
+    ])
+    settings = Settings()
+    first = asyncio.run(build_analysis(history, settings=settings, provider=provider))
+    assert Analysis.model_validate_json(first.model_dump_json()) == first
+    assert first.sources[0].text == original_text
+    assert first.revision == 1
+    assert first.readiness.resolved_categories == 1
+    assert "decision:delivery_deadline" in first.readiness.blocker_ids
+    assert {item.requirement_id for item in first.checklist} == {"decision:deliverables", "decision:required_pages"}
+    assert "Include Home and Contact pages." in first.brief
+    question = next(item for item in first.questions if item.requirement_id == "decision:delivery_deadline")
+    revised_history = history.record([
+        ClarificationAnswer(requirement_id=question.requirement_id, question_id=question.id,
+                            answer="Deliver by 2027-01-15."),
+    ], requirements=first.requirements, questions=first.questions)
+
+    class RevisedProvider(FixtureProvider):
+        async def complete(self, **request):
+            result = json.loads(await super().complete(**request))
+            answer = self.calls[-1][-1]
+            result["candidates"].append({
+                "category": "timeline", "statement": answer["text"], "basis": "explicit",
+                "evidence": [{"source_id": answer["source_id"], "quote": answer["text"]}],
+                "ambiguity": None, "potential_conflict": None,
+            })
+            return json.dumps(result)
+
+    updated_provider = RevisedProvider(provider.statements[:2])
+    updated = asyncio.run(build_analysis(
+        revised_history, settings=settings, provider=updated_provider,
+        analysis_id=first.analysis_id, revision=first.revision + 1,
+    ))
+    assert Analysis.model_validate_json(updated.model_dump_json()) == updated
+    assert updated.analysis_id == first.analysis_id and updated.revision == 2
+    assert updated.sources[0].text == original_text
+    assert updated.clarifications[0].source_id == updated.sources[1].source_id
+    assert updated.readiness.resolved_categories == first.readiness.resolved_categories + 1
+    assert "decision:delivery_deadline" not in updated.readiness.blocker_ids
+    assert all(item.id != question.id for item in updated.questions)
+    assert "Deliver by 2027-01-15. (` decision:delivery_deadline `)" in updated.brief
+    assert "What is the required delivery date?" not in updated.brief
+    assert updated.checklist == first.checklist
