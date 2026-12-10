@@ -169,6 +169,7 @@ class Analysis(ContractModel):
     brief: str
     checklist: list[ChecklistItem]
     warnings: list[str]
+    snapshot_token: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")] | None = None
     clarifications: Annotated[list[Clarification], Field(max_length=MAX_ANSWERS)] = Field(default_factory=list)
 
     @model_validator(mode="after")

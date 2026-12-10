@@ -35,6 +35,9 @@ class RefineRequest(ContractModel):
         if len(self.previous.clarifications) + len(self.answers) > MAX_ANSWERS:
             raise ValueError("The session answer limit has been reached.")
 
+        if len({edit.requirement_id for edit in self.edits}) != len(self.edits):
+            raise ValueError("Submit at most one edit per requirement.")
+
         requirement_ids = {item.id for item in self.previous.requirements}
         question_targets = {question.id: question.requirement_id for question in self.previous.questions}
         if any(item.requirement_id not in requirement_ids for item in (*self.answers, *self.edits)):

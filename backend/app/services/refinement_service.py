@@ -1,0 +1,200 @@
+"""Reconcile current extraction with authenticated session history and user edits."""
+
+from collections import defaultdict
+from collections.abc import Sequence
+
+from ..config.categories import Category, category_rules
+from ..config.decision_rules import DECISIONS
+from ..config.settings import Settings
+from ..engine.ambiguity_detector import ANSWER_RECONCILIATION_REASON, SUPERSEDES, budget_values, deadline_values
+from ..engine.clarification_history import ClarificationHistory
+from ..engine.evidence_validator import index_sources, validate_evidence
+from ..engine.missing_decision_analyser import SLOT_PREFIX, DecisionAnalysis, infer_project_context
+from ..engine.requirement_classifier import DIRECT_SUPPORT_REASON, classify_candidate
+from ..schemas.analysis import Analysis, Clarification, Origin, Requirement, RequirementStatus, ReviewStatus
+from ..schemas.extraction import CandidateBasis, CandidateQuote, RequirementCandidate
+from ..schemas.requests import RefineRequest, RequirementEdit
+from .analysis_service import assemble_analysis, build_decisions
+from .llm_provider import LLMProvider
+
+
+def _citations(requirement: Requirement) -> list[CandidateQuote]:
+    return [CandidateQuote(source_id=source_id, quote=quote)
+            for source_id, quote in dict.fromkeys((span.source_id, span.quote) for span in requirement.evidence)]
+
+
+def _reclassify(
+    requirement: Requirement, statement: str, history: ClarificationHistory,
+    citations: list[CandidateQuote],
+) -> Requirement:
+    candidate = RequirementCandidate(
+        category=requirement.category, statement=statement, basis=CandidateBasis.EXPLICIT,
+        evidence=citations, ambiguity=None, potential_conflict=None,
+    )
+    return classify_candidate(
+        candidate, history.sources, requirement_id=requirement.id,
+        clarifications=history.answers, critical=requirement.critical,
+        review_status=requirement.review_status,
+    )
+
+
+def _apply_edit(item: Requirement, edit: RequirementEdit, history: ClarificationHistory) -> Requirement:
+    if edit.proposed_text is None or edit.proposed_text == item.requirement:
+        return item.model_copy(update={"review_status": edit.review_status or item.review_status})
+    updated = _reclassify(item, edit.proposed_text, history, _citations(item))
+    if item.status == RequirementStatus.MISSING:
+        status, reason = RequirementStatus.MISSING, item.reason
+    elif item.status != RequirementStatus.CONFIRMED and updated.status == RequirementStatus.CONFIRMED:
+        status, reason = RequirementStatus.UNCLEAR, item.reason
+    else:
+        status, reason = updated.status, updated.reason
+    return updated.model_copy(update={
+        "status": status, "reason": reason, "origin": Origin.USER,
+        "review_status": edit.review_status or ReviewStatus.EDITED,
+    })
+
+
+def _evidence_key(requirement: Requirement) -> tuple:
+    return requirement.category, frozenset((span.source_id, span.start, span.end) for span in requirement.evidence)
+
+
+def _bind_previous_ids(current: Sequence[Requirement], previous: Sequence[Requirement]) -> dict[str, Requirement]:
+    """For supplemental requirements, reconcile unambiguous evidence-identical paraphrases."""
+    by_evidence = defaultdict(list)
+    for item in previous:
+        if item.id.startswith("extracted:") and item.evidence:
+            by_evidence[_evidence_key(item)].append(item.id)
+    current_ids = {item.id for item in current}
+    renamed = {}
+    for item in current:
+        matches = by_evidence.get(_evidence_key(item), [])
+        if item.id.startswith("extracted:") and len(matches) == 1 and matches[0] not in current_ids:
+            new_id = matches[0]
+            renamed[new_id] = item.model_copy(update={"id": new_id})
+            current_ids.add(new_id)
+        else:
+            renamed[item.id] = item
+    return renamed
+
+
+def _structured_answer(
+    item: Requirement, history: ClarificationHistory, answers: Sequence[Clarification],
+) -> Requirement | None:
+    """Use the latest direct date/budget answer while retaining all answers as conflict context."""
+    parser = {Category.TIMELINE: deadline_values, Category.BUDGET: budget_values}.get(item.category)
+    if parser is None or len(parser(answers[-1].answer)) != 1:
+        return None
+    answer = answers[-1]
+    selected = _reclassify(
+        item, answer.answer.strip(), history,
+        [CandidateQuote(source_id=answer.source_id, quote=answer.answer)],
+    )
+    if selected.status == RequirementStatus.UNCLEAR:
+        citations = [*_citations(item), *_citations(selected)]
+        selected = selected.model_copy(update={
+            "evidence": validate_evidence(citations, index_sources(history.sources)),
+        })
+    return selected
+
+
+def _refresh_answered(
+    previous: Requirement, current: Requirement | None, history: ClarificationHistory, answers: Sequence[Clarification],
+) -> Requirement:
+    if structured := _structured_answer(previous, history, answers):
+        return structured
+
+    latest = answers[-1]
+    if current is not None and any(span.source_id == latest.source_id for span in current.evidence):
+        if (
+            previous.id == f"{SLOT_PREFIX}payment_provider"
+            and previous.status == current.status == RequirementStatus.CONFIRMED
+            and previous.requirement.casefold() != current.requirement.casefold()
+            and not SUPERSEDES.search(latest.answer)
+        ):
+            citations = [*_citations(previous), *_citations(current)]
+            return current.model_copy(update={
+                "status": RequirementStatus.UNCLEAR,
+                "reason": ANSWER_RECONCILIATION_REASON,
+                "evidence": validate_evidence(citations, index_sources(history.sources)),
+            })
+        return current
+
+    citations = [*_citations(previous), *(
+        CandidateQuote(source_id=answer.source_id, quote=answer.answer) for answer in answers
+    )]
+    checked = _reclassify(previous, previous.requirement, history, citations)
+    return checked.model_copy(update={
+        "status": RequirementStatus.UNCLEAR,
+        "reason": (
+            checked.reason if checked.status == RequirementStatus.UNCLEAR
+            else "The latest answer needs verification before this decision can be confirmed."
+        ),
+    })
+
+
+def _is_source_fallback(item: Requirement) -> bool:
+    rule = DECISIONS.get(item.id.removeprefix(SLOT_PREFIX)) if item.id.startswith(SLOT_PREFIX) else None
+    return bool(rule and item.status != RequirementStatus.CONFIRMED and item.requirement == rule.title)
+
+
+def _reconcile(
+    previous: Sequence[Requirement], current: Sequence[Requirement],
+    history: ClarificationHistory, new_answers: Sequence[Clarification],
+) -> tuple[Requirement, ...]:
+    fresh = _bind_previous_ids(current, previous)
+    answers_by_id = defaultdict(list)
+    for answer in new_answers:
+        answers_by_id[answer.requirement_id].append(answer)
+
+    merged = []
+    for old in previous:
+        candidate = fresh.pop(old.id, None)
+        answers = answers_by_id[old.id]
+        if answers:
+            item = _refresh_answered(old, candidate, history, answers)
+            if item.requirement != old.requirement or item.status != old.status:
+                item = item.model_copy(update={"review_status": ReviewStatus.PENDING})
+        elif old.origin == Origin.USER or candidate is None or _is_source_fallback(candidate):
+            item = _carry_forward(old, history)
+        elif candidate.requirement == old.requirement and candidate.status == old.status:
+            item = candidate.model_copy(update={"review_status": old.review_status})
+        else:
+            item = candidate
+        merged.append(item)
+    merged.extend(fresh.values())
+    return tuple(merged)
+
+
+def _carry_forward(old: Requirement, history: ClarificationHistory) -> Requirement:
+    if old.status != RequirementStatus.CONFIRMED:
+        return old
+    checked = _reclassify(old, old.requirement, history, _citations(old))
+    if checked.status == RequirementStatus.UNCLEAR:
+        return old.model_copy(update={"status": checked.status, "reason": checked.reason})
+    return old
+
+
+async def refine_analysis(
+    request: RefineRequest, *, settings: Settings, provider: LLMProvider | None = None,
+) -> Analysis:
+    previous = request.previous
+    history = ClarificationHistory(tuple(previous.sources), tuple(previous.clarifications))
+    if request.answers:
+        history = history.record(request.answers, requirements=previous.requirements, questions=previous.questions)
+        recomputed = await build_decisions(history, settings=settings, provider=provider)
+        requirements = _reconcile(
+            previous.requirements, recomputed.requirements,
+            history, history.answers[len(previous.clarifications):],
+        )
+        categories = recomputed.categories
+    else:
+        requirements = tuple(previous.requirements)
+        categories = category_rules(infer_project_context(history.sources))
+
+    edits = {edit.requirement_id: edit for edit in request.edits}
+    decisions = DecisionAnalysis(tuple(
+        _apply_edit(item, edits[item.id], history) if item.id in edits else item for item in requirements
+    ), categories)
+    return assemble_analysis(
+        history, decisions, analysis_id=previous.analysis_id, revision=previous.revision + 1,
+    )

@@ -43,13 +43,13 @@ async def extract_requirements(
 
     try:
         async with asyncio.timeout_at(deadline):
-            for repair in (False, True):
+            for attempt in range(settings.llm_max_attempts):
                 remaining = deadline - loop.time()
                 if remaining <= 0:
                     raise ProviderTimeout("The extraction deadline expired.")
                 try:
                     raw = await provider.complete(
-                        instructions=instructions + (REPAIR_INSTRUCTION if repair else ""),
+                        instructions=instructions + (REPAIR_INSTRUCTION if attempt else ""),
                         source_data=source_data,
                         schema=schema,
                         timeout_seconds=remaining,
@@ -59,7 +59,7 @@ async def extract_requirements(
                         raise ProviderTimeout("The extraction deadline expired.")
                     return result
                 except InvalidProviderOutput:
-                    if repair:
+                    if attempt + 1 == settings.llm_max_attempts:
                         raise
     except TimeoutError:
         raise ProviderTimeout("The extraction deadline expired.") from None

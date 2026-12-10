@@ -21,17 +21,21 @@ class ClarificationPlan:
     questions: tuple[Question, ...]
 
 
-async def build_clarification_plan(
-    history: ClarificationHistory,
-    *,
-    settings: Settings,
-    provider: LLMProvider | None = None,
-    context: ProjectContext | None = None,
-) -> ClarificationPlan:
+async def build_decisions(
+    history: ClarificationHistory, *, settings: Settings,
+    provider: LLMProvider | None = None, context: ProjectContext | None = None,
+) -> DecisionAnalysis:
     extraction = await extract_requirements(history.sources, settings=settings, provider=provider)
-    decisions = analyse_missing_decisions(
+    return analyse_missing_decisions(
         extraction.candidates, history.sources, context=context, clarifications=history.answers,
     )
+
+
+async def build_clarification_plan(
+    history: ClarificationHistory, *, settings: Settings,
+    provider: LLMProvider | None = None, context: ProjectContext | None = None,
+) -> ClarificationPlan:
+    decisions = await build_decisions(history, settings=settings, provider=provider, context=context)
     return ClarificationPlan(decisions, generate_clarification_questions(decisions.requirements))
 
 
@@ -45,17 +49,24 @@ async def build_analysis(
     revision: int = 1,
 ) -> Analysis:
     """Generate and validate the output snapshot from the current source history."""
-    plan = await build_clarification_plan(history, settings=settings, provider=provider, context=context)
-    requirements = plan.decisions.requirements
-    readiness = calculate_readiness(plan.decisions)
+    decisions = await build_decisions(history, settings=settings, provider=provider, context=context)
+    return assemble_analysis(history, decisions, analysis_id=analysis_id, revision=revision)
+
+
+def assemble_analysis(
+    history: ClarificationHistory, decisions: DecisionAnalysis, *, analysis_id: str | None, revision: int,
+) -> Analysis:
+    requirements = decisions.requirements
+    questions = generate_clarification_questions(requirements)
+    readiness = calculate_readiness(decisions)
     return Analysis(
         analysis_id=analysis_id if analysis_id is not None else str(uuid4()),
         revision=revision,
         sources=list(history.sources),
         requirements=list(requirements),
-        questions=list(plan.questions),
+        questions=list(questions),
         readiness=readiness,
-        brief=generate_project_brief(requirements, plan.questions, readiness),
+        brief=generate_project_brief(requirements, questions, readiness),
         checklist=generate_deliverables_checklist(requirements),
         warnings=["Readiness measures category completion and is a planning heuristic."],
         clarifications=list(history.answers),

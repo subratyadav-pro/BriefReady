@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr | None = None
     llm_timeout_seconds: float = Field(default=30.0, gt=0, le=45)
 
+    llm_max_attempts: int = Field(default=2, ge=1, le=2)
+    snapshot_signing_key: SecretStr | None = Field(default=None, min_length=32)
+
     @property
     def cors_origins(self) -> list[str]:
         return [origin.strip() for origin in self.allowed_origins.split(",") if origin.strip()]
