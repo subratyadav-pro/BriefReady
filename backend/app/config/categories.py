@@ -21,6 +21,7 @@ class ProjectContext:
     is_commerce: bool = False
     budget_relevant: bool = False
     needs_content: bool = False
+    needs_page_list: bool = False
 
 
 @dataclass(frozen=True)
@@ -45,13 +46,15 @@ def category_rules(context: ProjectContext) -> tuple[CategoryRule, ...]:
     if context.is_commerce:
         integrations += ("payment_provider",)
 
+    deliverables = ("deliverables", "required_pages") if context.needs_page_list else ("deliverables",)
+
     responsibilities = ("responsibility_owner",)
     if context.needs_content:
         responsibilities += ("content_owner",)
 
     return (
         CategoryRule(Category.OBJECTIVE_SCOPE, ("project_objective", "scope"), "Define the project objective and boundaries."),
-        CategoryRule(Category.DELIVERABLES, ("deliverables",), "Define the work to hand over."),
+        CategoryRule(Category.DELIVERABLES, deliverables, "Define the work to hand over."),
         CategoryRule(Category.FUNCTIONAL_FEATURES, features, "Define what the deliverable needs to do."),
         CategoryRule(Category.DESIGN_UX, ("design_expectations",) if context.has_user_interface else (),
                      "The project has a user interface." if context.has_user_interface else "No user interface is in scope."),

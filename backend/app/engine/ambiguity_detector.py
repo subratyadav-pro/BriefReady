@@ -50,6 +50,10 @@ CURRENCIES = {"\u20b9": "INR", "\u20ac": "EUR", "\u00a3": "GBP"}
 SCALES = {"k": 1_000, "m": 1_000_000}
 
 
+CONTRADICTION_REASON = "The available statements contain a potential unresolved contradiction."
+ANSWER_RECONCILIATION_REASON = "Different answers for this decision need reconciliation."
+
+
 @dataclass(frozen=True)
 class AmbiguityAssessment:
     issues: tuple[str, ...]
@@ -166,10 +170,10 @@ def assess_ambiguity(
             if source.kind == SourceKind.CLARIFICATION and source.source_id in linked_source_ids
         }
         if len(linked_answers) > 1:
-            issues.append("Different answers for this decision need reconciliation.")
+            issues.append(ANSWER_RECONCILIATION_REASON)
 
     if candidate.ambiguity:
         issues.append("The extraction flagged possible ambiguity that needs review.")
     if conflict:
-        issues.append("The available statements contain a potential unresolved contradiction.")
+        issues.append(CONTRADICTION_REASON)
     return AmbiguityAssessment(tuple(issues), conflict)

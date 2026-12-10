@@ -1,1 +1,194 @@
-"""Reserved for the analysis phase."""
+"""Map classified client statements to applicable SRS decisions and report gaps."""
+
+import re
+from collections import defaultdict
+from collections.abc import Sequence
+from dataclasses import dataclass
+from hashlib import sha256
+
+from ..config.categories import Category, CategoryRule, ProjectContext, category_rules
+from ..config.decision_rules import DECISIONS
+from ..schemas.analysis import Clarification, Requirement, RequirementStatus, Source
+from ..schemas.extraction import CandidateBasis, CandidateQuote, RequirementCandidate
+from .ambiguity_detector import ANSWER_RECONCILIATION_REASON
+from .evidence_validator import CLAUSE_BREAK, index_sources, validate_evidence
+from .requirement_classifier import (
+    DIRECT_SUPPORT_REASON, classify_candidate, classify_missing_decision,
+)
+
+WEB_PROJECT = re.compile(r"\b(?:website|web site|web page|portfolio|landing page|online store|e[- ]commerce)\b", re.I)
+INTERFACE = re.compile(r"\b(?:dashboard|portal|user interface|mobile app|web app|admin panel)\b", re.I)
+COMMERCE = re.compile(r"\b(?:e[- ]commerce|online (?:store|shop|payments?)|checkout|shopping cart)\b", re.I)
+SLOT_PREFIX = "decision:"
+SINGLE_CHOICE_SLOTS = {"payment_provider", "delivery_deadline", "budget"}
+SPECIFIC_FIRST = {
+    Category.OBJECTIVE_SCOPE: ("scope", "project_objective"),
+    Category.DELIVERABLES: ("required_pages", "deliverables"),
+    Category.FUNCTIONAL_FEATURES: ("payment_functionality", "core_functionality"),
+    Category.RESPONSIBILITIES_CONTENT: ("content_owner", "responsibility_owner"),
+    Category.CONSTRAINTS_INTEGRATIONS: ("payment_provider", "constraints_or_integrations"),
+}
+
+
+@dataclass(frozen=True)
+class DecisionAnalysis:
+    requirements: tuple[Requirement, ...]
+    categories: tuple[CategoryRule, ...]
+
+    @property
+    def blocker_ids(self) -> tuple[str, ...]:
+        return tuple(
+            item.id for item in self.requirements
+            if item.critical and item.status != RequirementStatus.CONFIRMED
+        )
+
+
+def infer_project_context(sources: Sequence[Source]) -> ProjectContext:
+    text = "\n".join(source.text for source in sources)
+    web = bool(WEB_PROJECT.search(text))
+    return ProjectContext(
+        has_user_interface=web or bool(INTERFACE.search(text)),
+        has_constraints_or_integrations=bool(DECISIONS["constraints_or_integrations"].cue.search(text)),
+        is_commerce=bool(COMMERCE.search(text)),
+        budget_relevant=bool(DECISIONS["budget"].cue.search(text)),
+        needs_content=web or bool(DECISIONS["content_owner"].cue.search(text)),
+        needs_page_list=web,
+    )
+
+
+def _normalise(text: str) -> str:
+    return " ".join(re.findall(r"\w+|[^\w\s]", text.casefold())).rstrip(" .!?")
+
+
+def _candidate_key(candidate: RequirementCandidate) -> str:
+    return _normalise(candidate.statement) or candidate.statement.casefold()
+
+
+def _slot(candidate: RequirementCandidate, slots: tuple[str, ...]) -> str | None:
+    # Specific cues take precedence over broad ones, e.g. a payment provider over integration.
+    ordered = SPECIFIC_FIRST.get(candidate.category, slots)
+    return next((key for key in ordered if key in slots and DECISIONS[key].cue.search(candidate.statement)), None)
+
+
+def _mentions(sources: Sequence[Source], key: str, sibling_slots: tuple[str, ...]):
+    if key == "core_functionality":
+        # A payment decision alone does not establish the complete core feature set.
+        excluded = "payment_functionality"
+    else:
+        ordered = next((order for order in SPECIFIC_FIRST.values() if key in order), ())
+        excluded = ordered[0] if len(ordered) > 1 and key == ordered[1] else None
+    for source in sources:
+        for clause in CLAUSE_BREAK.split(source.text):
+            if not DECISIONS[key].cue.search(clause):
+                continue
+            if excluded in sibling_slots and DECISIONS[excluded].cue.search(clause):
+                continue
+            yield CandidateQuote(source_id=source.source_id, quote=clause)
+
+
+def _confirmed_or_unclear(requirements: Sequence[Requirement]) -> Requirement:
+    first = requirements[0]
+    if len(requirements) == 1:
+        return first
+    reasons = dict.fromkeys(item.reason for item in requirements)
+    unclear = any(item.status == RequirementStatus.UNCLEAR for item in requirements)
+    spans = {
+        (span.source_id, span.start, span.end): span
+        for item in requirements for span in item.evidence
+    }
+    statements = {_normalise(item.requirement): item.requirement for item in requirements}
+    if first.id.removeprefix(SLOT_PREFIX) in SINGLE_CHOICE_SLOTS and len(statements) > 1:
+        unclear = True
+        reasons[ANSWER_RECONCILIATION_REASON] = None
+
+    return first.model_copy(update={
+        "requirement": " / ".join(statements[key] for key in sorted(statements)),
+        "evidence": list(spans.values()),
+        "status": RequirementStatus.UNCLEAR if unclear else RequirementStatus.CONFIRMED,
+        "reason": " ".join(reasons),
+    })
+
+
+def analyse_missing_decisions(
+    candidates: Sequence[RequirementCandidate],
+    sources: Sequence[Source],
+    *,
+    context: ProjectContext | None = None,
+    clarifications: Sequence[Clarification] = (),
+) -> DecisionAnalysis:
+    source_index = index_sources(sources)
+    categories = category_rules(context if context is not None else infer_project_context(sources))
+    slots = {rule.category: rule.required_decisions for rule in categories}
+    grouped: dict[str, list[Requirement]] = defaultdict(list)
+    linked_slots = {
+        answer.source_id: answer.requirement_id.removeprefix(SLOT_PREFIX)
+        for answer in clarifications if answer.requirement_id.startswith(SLOT_PREFIX)
+    }
+
+    for candidate in candidates:
+        evidence = validate_evidence(candidate.evidence, source_index)
+        available = slots[candidate.category]
+        if not available or not evidence or candidate.basis == CandidateBasis.INFERRED:
+            continue
+        key = _slot(candidate, available)
+        if key and not any(DECISIONS[key].cue.search(span.quote) for span in evidence):
+            key = None
+        if key is None:
+            linked = {linked_slots.get(span.source_id) for span in evidence}
+            matching = [slot for slot in available if slot in linked]
+            if len(matching) == 1:
+                key = matching[0]
+
+        if key:
+            identifier = f"{SLOT_PREFIX}{key}"
+        else:
+            stable_key = _candidate_key(candidate)
+            digest = sha256(stable_key.encode("utf-8")).hexdigest()[:24]
+            identifier = f"extracted:{candidate.category.value}:{digest}"
+        requirement = classify_candidate(
+            candidate, sources, requirement_id=identifier, clarifications=clarifications,
+            critical=bool(key and DECISIONS[key].critical),
+        )
+        if DIRECT_SUPPORT_REASON in requirement.reason:
+            if key is None:
+                continue
+            # Surface the supported decision topic without repeating an unsupported detail.
+            requirement = requirement.model_copy(update={"requirement": DECISIONS[key].title})
+        grouped[identifier].append(requirement)
+
+    requirements = []
+    for category in categories:
+        for key in category.required_decisions:
+            decision = DECISIONS[key]
+            identifier = f"{SLOT_PREFIX}{key}"
+            if identifier in grouped:
+                requirements.append(_confirmed_or_unclear(grouped.pop(identifier)))
+                continue
+
+            # Source cues protect against a false Missing when extraction omitted a mention.
+            citations = list(_mentions(sources, key, category.required_decisions))
+            citations.extend(
+                CandidateQuote(source_id=answer.source_id, quote=answer.answer)
+                for answer in clarifications if answer.requirement_id == identifier
+            )
+            if citations:
+                fallback = RequirementCandidate(
+                    category=category.category, statement=decision.title,
+                    basis=CandidateBasis.EXPLICIT, evidence=citations,
+                    ambiguity="The source mentions this decision, but its details need verification.",
+                    potential_conflict=None,
+                )
+                requirements.append(classify_candidate(
+                    fallback, sources, requirement_id=identifier,
+                    clarifications=clarifications, critical=decision.critical,
+                ))
+                continue
+
+            requirements.append(classify_missing_decision(
+                requirement_id=identifier, category=category.category, decision=decision.title,
+                reason=f"{category.reason} The available sources do not state this decision.",
+                critical=decision.critical,
+            ))
+
+    requirements.extend(_confirmed_or_unclear(grouped[key]) for key in sorted(grouped))
+    return DecisionAnalysis(tuple(requirements), categories)

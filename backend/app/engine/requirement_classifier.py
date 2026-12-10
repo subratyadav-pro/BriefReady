@@ -12,6 +12,9 @@ from .evidence_validator import CLAUSE_BREAK, enclosing_clause, index_sources, v
 TOKEN = re.compile(r"\d+(?:[.,:/-]\d+)*|[^\W\d_]+(?:['’][^\W\d_]+)?|[<>=$\u20b9\u20ac\u00a3\u2264\u2265]", re.UNICODE)
 QUALIFIER = re.compile(r"\b(?:unless|except|only if|subject to|alternative|example)\b", re.IGNORECASE)
 
+DIRECT_SUPPORT_REASON = "The supplied evidence does not directly establish this statement."
+OPPOSITE_STATEMENT_REASON = "Another source passage expresses the opposite requirement."
+
 
 def _words(text: str) -> str:
     return " ".join(TOKEN.findall(text.casefold()))
@@ -62,11 +65,11 @@ def classify_candidate(
         for span in evidence
         for clause in (enclosing_clause(source_index[span.source_id], span),)
     ):
-        reasons.append("The supplied evidence does not directly establish this statement.")
+        reasons.append(DIRECT_SUPPORT_REASON)
     if candidate.basis == CandidateBasis.INFERRED:
         reasons.append("The candidate is an inferred possibility requiring clarification.")
     if not assessment.conflicting and _has_opposite_statement(candidate.statement, sources):
-        reasons.append("Another source passage expresses the opposite requirement.")
+        reasons.append(OPPOSITE_STATEMENT_REASON)
 
     return Requirement(
         id=requirement_id,
