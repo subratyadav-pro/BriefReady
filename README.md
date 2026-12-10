@@ -4,7 +4,7 @@
 
 An AI-assisted, evidence-based project requirement analysis platform that helps freelancers, student teams and small development teams turn informal client requests into structured, actionable project briefs.
 
-> **Project status:** Phase 3 adds a backend requirement extractor. The workspace can check the API connection. The analysis and refinement endpoints validate requests and return HTTP 501 until the full pipeline is wired. Team SYNTAX — SRM Institute of Science and Technology.
+> **Project status:** Phase 4 adds exact evidence matching and conservative classification to the backend extractor. The workspace can check the API connection. The analysis and refinement endpoints validate requests and return HTTP 501 until the full pipeline is wired. Team SYNTAX — SRM Institute of Science and Technology.
 
 ## The problem
 
@@ -142,7 +142,7 @@ This is a proposed structure, not a listing of existing files. Create package in
 | POST | `/api/analyze` | Analyze a new project request |
 | POST | `/api/refine` | Reanalyze with client answers or human edits |
 
-The planned success response for both POST endpoints is HTTP 200 with an Analysis. During Phase 3, valid requests return HTTP 501 with error code `analysis_not_implemented`. Invalid fields or references return HTTP 422, and request bodies over 128 KiB return HTTP 413. Errors use `{error: {code, message}}`. The original message is limited to 10,000 Unicode code points, each answer to 2,000, and each session to 20 answers.
+The planned success response for both POST endpoints is HTTP 200 with an Analysis. During Phase 4, valid requests return HTTP 501 with error code `analysis_not_implemented`. Invalid fields or references return HTTP 422, and request bodies over 128 KiB return HTTP 413. Errors use `{error: {code, message}}`. The original message is limited to 10,000 Unicode code points, each answer to 2,000, and each session to 20 answers.
 
 Example analyze request:
 
@@ -153,6 +153,8 @@ Example analyze request:
 ```
 
 A successful response contains `analysis_id`, `revision`, `sources`, `requirements`, `questions`, `readiness`, `brief`, `checklist`, `warnings` and `clarifications`. Each requirement has an ID, category, status, evidence spans, reason, criticality, review status and origin. Missing decisions have an empty evidence list. Evidence spans use zero-based Unicode code-point offsets, end exclusive; convert to UTF-16 offsets for browser highlighting.
+
+The Phase 4 engine returns all exact occurrences of a citation in its declared source. Confirmation requires direct wording and checks for qualifiers, missing specifics and conflicts. Paraphrases and inferred possibilities may require review. A missing decision is supplied by the caller and carries no evidence. Human review status is tracked separately.
 
 Refinement accepts the previous analysis, linked answers and edits. Server-side validation and recalculation are required; do not trust client-provided statuses or scores. The SRS contains the full proposed model and error contract.
 
