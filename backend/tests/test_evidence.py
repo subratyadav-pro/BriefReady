@@ -1,7 +1,10 @@
 import pytest
 from pydantic import ValidationError
 
+from app.engine.evidence_validator import EvidenceValidationError, index_sources, validate_evidence
+from app.engine.input_processor import prepare_clarification, prepare_original
 from app.schemas.analysis import Analysis, Evidence
+from app.schemas.extraction import CandidateQuote
 
 
 def test_evidence_offsets_use_unicode_code_points(analysis_payload, sample_requests):
@@ -40,3 +43,32 @@ def test_missing_has_empty_evidence(analysis_payload):
     analysis_payload["requirements"][0]["status"] = "missing"
     with pytest.raises(ValidationError, match="empty evidence list"):
         Analysis.model_validate(analysis_payload)
+
+def test_engine_returns_all_repeated_unicode_multiline_matches():
+    quote = "First line\r\nSecond line"
+    original_text = "\U0001f4b3 " + quote + " | " + quote
+    source = prepare_original(original_text)
+    item = CandidateQuote(source_id=source.source_id, quote=quote)
+    spans = validate_evidence([item, item], index_sources([source]))
+    assert [span.start for span in spans] == [2, 2 + len(quote) + 3]
+    assert all(source.text[span.start:span.end] == quote for span in spans)
+    assert source.text == original_text
+
+
+@pytest.mark.parametrize("quote", ["Export orders", "Ship tomorrow"])
+def test_engine_rejects_fabrication_even_if_other_source_contains_quote(quote):
+    original = prepare_original("Create a dashboard.")
+    clarification = prepare_clarification("Export orders")
+    with pytest.raises(EvidenceValidationError, match="verbatim"):
+        validate_evidence(
+            [CandidateQuote(source_id=original.source_id, quote=quote)],
+            index_sources([original, clarification]),
+        )
+
+
+def test_engine_rejects_unknown_source():
+    with pytest.raises(EvidenceValidationError, match="unknown source"):
+        validate_evidence(
+            [CandidateQuote(source_id="unknown", quote="Create a dashboard.")],
+            index_sources([prepare_original("Create a dashboard.")]),
+        )
