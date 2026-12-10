@@ -1,0 +1,34 @@
+[
+  {
+    "id": "commerce",
+    "request_text": "  Build an e-commerce website \ud83d\udcb3 with online payments.\r\nMake it modern and deliver it ASAP.  "
+  },
+  {
+    "id": "conflicting-deadline",
+    "request_text": "Build a portfolio site. Delivery is due January 15. Delivery is due January 22."
+  },
+  {
+    "id": "internal-report",
+    "request_text": "Deliver a CSV inventory report to our warehouse lead each Friday. Include SKU, on-hand quantity, and reorder threshold."
+  },
+  {
+    "id": "unicode-repeated-quote",
+    "request_text": "\ud83d\udcb3 Use Stripe for checkout.\r\nThe customer portal must also use Stripe."
+  },
+  {
+    "id": "phase5-commerce",
+    "request_text": "Build an e-commerce website with online payments. Make it modern. Deliver ASAP."
+  },
+  {
+    "id": "phase5-portfolio",
+    "request_text": "Create a portfolio website. Include Home, Work and Contact pages. The client will provide copy."
+  },
+  {
+    "id": "phase5-management",
+    "request_text": "Develop an inventory management dashboard. Users must approve stock transfers. Integrate with the warehouse ERP. The budget is USD 5,000."
+  },
+  {
+    "id": "phase5-report",
+    "request_text": "Deliver a weekly CSV report. Export dispatch totals grouped by warehouse."
+  }
+]
