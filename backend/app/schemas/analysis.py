@@ -126,6 +126,11 @@ class CategoryReadiness(ContractModel):
         return self
 
 
+def readiness_percentage(resolved: int, total: int) -> int | None:
+    # Round half up to the nearest integer percentage using integer arithmetic.
+    return (200 * resolved + total) // (2 * total) if total else None
+
+
 class Readiness(ContractModel):
     resolved_categories: Count
     total_applicable_categories: Count
@@ -139,8 +144,7 @@ class Readiness(ContractModel):
             raise ValueError("Readiness categories must be unique.")
         resolved = sum(item.resolved for item in self.categories)
         total = sum(item.applicable for item in self.categories)
-        # Round half up to the nearest integer percentage.
-        score = (200 * resolved + total) // (2 * total) if total else None
+        score = readiness_percentage(resolved, total)
         if (resolved, total, score) != (
             self.resolved_categories, self.total_applicable_categories, self.score
         ):
