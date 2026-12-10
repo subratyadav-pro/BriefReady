@@ -17,8 +17,9 @@ class Settings(BaseSettings):
     )
 
     llm_provider: str = "openai"
-    llm_model: str = "gpt-4o-mini"
+    llm_model: str | None = None
     llm_api_key: SecretStr | None = None
+    gemini_api_key: SecretStr | None = None
     llm_timeout_seconds: float = Field(default=30.0, gt=0, le=45)
 
     @property

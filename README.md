@@ -76,7 +76,7 @@ A category is resolved only when its applicable required decisions are confirmed
 | Testing | pytest and frontend/end-to-end smoke tests (proposed) |
 | Deployment | Vercel (frontend), Render (backend) |
 
-The extractor supports OpenAI Chat Completions with strict structured outputs and defaults to `gpt-4o-mini`. The provider is injectable and automated tests run offline.
+The extractor supports Gemini and OpenAI structured outputs. The environment example selects Gemini 3.5 Flash-Lite, which Google lists on the Gemini Developer API Free tier. The provider is injectable and automated tests run offline.
 
 ## Architecture
 
@@ -224,9 +224,9 @@ On macOS/Linux, replace `Copy-Item` with `cp`. The planned local frontend addres
 Backend `.env.example`:
 
 ```dotenv
-LLM_PROVIDER=openai
-LLM_MODEL=gpt-4o-mini
-LLM_API_KEY=
+LLM_PROVIDER=gemini
+LLM_MODEL=gemini-3.5-flash-lite
+GEMINI_API_KEY=
 LLM_TIMEOUT_SECONDS=30
 ALLOWED_ORIGINS=http://localhost:5173
 ```
@@ -237,7 +237,7 @@ Frontend `.env.example`:
 VITE_API_BASE_URL=http://127.0.0.1:8000
 ```
 
-Copy `backend/.env.example` to `backend/.env` for local overrides, or set the variables in the backend process environment. Set `LLM_API_KEY` only when you intend to run live extraction. `LLM_TIMEOUT_SECONDS` is the total deadline for extraction and its optional repair, capped at 45 seconds. Never put the LLM key in frontend code or a `VITE_` variable; keep `.env`, `.venv`, `node_modules`, caches and build output out of Git. Commit only sanitized `.env.example` files.
+Copy `backend/.env.example` to `backend/.env` for local overrides, or set the variables in the backend process environment. Set `GEMINI_API_KEY` for Gemini. Existing Gemini setups can also use `LLM_API_KEY`. For OpenAI, set `LLM_PROVIDER=openai`, `LLM_MODEL=gpt-4o-mini`, and `LLM_API_KEY`. `LLM_TIMEOUT_SECONDS` is the total deadline for extraction and its optional repair, capped at 45 seconds. Never put the LLM key in frontend code or a `VITE_` variable; keep `.env`, `.venv`, `node_modules`, caches and build output out of Git. Commit only sanitized `.env.example` files.
 
 ## Testing and evaluation
 
