@@ -1,10 +1,18 @@
 [
   {
     "id": "commerce",
-    "request_text": "Build an e-commerce website with online payments. Make it modern and deliver it ASAP."
+    "request_text": "  Build an e-commerce website 💳 with online payments.\r\nMake it modern and deliver it ASAP.  "
   },
   {
     "id": "conflicting-deadline",
     "request_text": "Build a portfolio site. Delivery is due January 15. Delivery is due January 22."
+  },
+  {
+    "id": "internal-report",
+    "request_text": "Deliver a CSV inventory report to our warehouse lead each Friday. Include SKU, on-hand quantity, and reorder threshold."
+  },
+  {
+    "id": "unicode-repeated-quote",
+    "request_text": "💳 Use Stripe for checkout.\r\nThe customer portal must also use Stripe."
   }
 ]

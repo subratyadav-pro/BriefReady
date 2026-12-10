@@ -1,13 +1,20 @@
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.exceptions import HTTPException
 
+from .api.errors import handle_http_error, handle_unexpected_error, handle_validation_error
 from .api.routes import router
 from .config.settings import Settings
 
 app = FastAPI(title="BriefReady API")
+app.add_exception_handler(HTTPException, handle_http_error)
+app.add_exception_handler(RequestValidationError, handle_validation_error)
+app.add_exception_handler(Exception, handle_unexpected_error)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=Settings().cors_origins,
-    allow_methods=["GET"],
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
 )
 app.include_router(router, prefix="/api")

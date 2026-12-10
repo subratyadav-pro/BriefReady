@@ -4,7 +4,7 @@
 
 An AI-assisted, evidence-based project requirement analysis platform that helps freelancers, student teams and small development teams turn informal client requests into structured, actionable project briefs.
 
-> **Project status:** Phase 1 scaffold for the hackathon MVP. The workspace can check the API connection. Requirements analysis is planned for a later phase. Team SYNTAX — SRM Institute of Science and Technology.
+> **Project status:** Phase 2 backend foundation for the hackathon MVP. The workspace can check the API connection. The analysis and refinement endpoints validate requests and return HTTP 501 until the analysis engine is implemented. Team SYNTAX — SRM Institute of Science and Technology.
 
 ## The problem
 
@@ -142,7 +142,9 @@ This is a proposed structure, not a listing of existing files. Create package in
 | POST | `/api/analyze` | Analyze a new project request |
 | POST | `/api/refine` | Reanalyze with client answers or human edits |
 
-Example planned analyze request:
+The planned success response for both POST endpoints is HTTP 200 with an Analysis. During Phase 2, valid requests return HTTP 501 with error code `analysis_not_implemented`. Invalid fields or references return HTTP 422, and request bodies over 128 KiB return HTTP 413. Errors use `{error: {code, message}}`. The original message is limited to 10,000 Unicode code points, each answer to 2,000, and each session to 20 answers.
+
+Example analyze request:
 
 ```json
 {
@@ -150,7 +152,7 @@ Example planned analyze request:
 }
 ```
 
-A successful response contains `analysis_id`, `revision`, `sources`, `requirements`, `questions`, `readiness`, `brief`, `checklist` and `warnings`. Each requirement has an ID, category, status, evidence spans, reason, criticality, review status and origin. Missing decisions have an empty evidence list. Evidence spans use zero-based Unicode code-point offsets, end exclusive; convert to UTF-16 offsets for browser highlighting.
+A successful response contains `analysis_id`, `revision`, `sources`, `requirements`, `questions`, `readiness`, `brief`, `checklist`, `warnings` and `clarifications`. Each requirement has an ID, category, status, evidence spans, reason, criticality, review status and origin. Missing decisions have an empty evidence list. Evidence spans use zero-based Unicode code-point offsets, end exclusive; convert to UTF-16 offsets for browser highlighting.
 
 Refinement accepts the previous analysis, linked answers and edits. Server-side validation and recalculation are required; do not trust client-provided statuses or scores. The SRS contains the full proposed model and error contract.
 
