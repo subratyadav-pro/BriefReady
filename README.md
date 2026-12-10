@@ -4,7 +4,7 @@
 
 An AI-assisted, evidence-based project requirement analysis platform that helps freelancers, student teams and small development teams turn informal client requests into structured, actionable project briefs.
 
-> **Project status:** Phase 2 backend foundation for the hackathon MVP. The workspace can check the API connection. The analysis and refinement endpoints validate requests and return HTTP 501 until the analysis engine is implemented. Team SYNTAX — SRM Institute of Science and Technology.
+> **Project status:** Phase 3 adds a backend requirement extractor. The workspace can check the API connection. The analysis and refinement endpoints validate requests and return HTTP 501 until the full pipeline is wired. Team SYNTAX — SRM Institute of Science and Technology.
 
 ## The problem
 
@@ -76,7 +76,7 @@ A category is resolved only when its applicable required decisions are confirmed
 | Testing | pytest and frontend/end-to-end smoke tests (proposed) |
 | Deployment | Vercel (frontend), Render (backend) |
 
-The specific LLM provider, model, package versions and final configuration are **to be selected**. No provider-specific dependency is assumed.
+The extractor supports OpenAI Chat Completions with strict structured outputs and defaults to `gpt-4o-mini`. The provider is injectable and automated tests run offline.
 
 ## Architecture
 
@@ -142,7 +142,7 @@ This is a proposed structure, not a listing of existing files. Create package in
 | POST | `/api/analyze` | Analyze a new project request |
 | POST | `/api/refine` | Reanalyze with client answers or human edits |
 
-The planned success response for both POST endpoints is HTTP 200 with an Analysis. During Phase 2, valid requests return HTTP 501 with error code `analysis_not_implemented`. Invalid fields or references return HTTP 422, and request bodies over 128 KiB return HTTP 413. Errors use `{error: {code, message}}`. The original message is limited to 10,000 Unicode code points, each answer to 2,000, and each session to 20 answers.
+The planned success response for both POST endpoints is HTTP 200 with an Analysis. During Phase 3, valid requests return HTTP 501 with error code `analysis_not_implemented`. Invalid fields or references return HTTP 422, and request bodies over 128 KiB return HTTP 413. Errors use `{error: {code, message}}`. The original message is limited to 10,000 Unicode code points, each answer to 2,000, and each session to 20 answers.
 
 Example analyze request:
 
@@ -219,14 +219,15 @@ npm run dev
 
 On macOS/Linux, replace `Copy-Item` with `cp`. The planned local frontend address is <http://localhost:5173> (Vite default; check terminal output).
 
-### Proposed environment variables
+### Environment variables
 
 Backend `.env.example`:
 
 ```dotenv
-LLM_PROVIDER=
-LLM_MODEL=
+LLM_PROVIDER=openai
+LLM_MODEL=gpt-4o-mini
 LLM_API_KEY=
+LLM_TIMEOUT_SECONDS=30
 ALLOWED_ORIGINS=http://localhost:5173
 ```
 
@@ -236,7 +237,7 @@ Frontend `.env.example`:
 VITE_API_BASE_URL=http://127.0.0.1:8000
 ```
 
-These names are a proposed configuration contract. Implement settings before use. Never put the LLM key in frontend code or a `VITE_` variable; keep `.env`, `.venv`, `node_modules`, caches and build output out of Git. Commit only sanitized `.env.example` files.
+Copy `backend/.env.example` to `backend/.env` for local overrides, or set the variables in the backend process environment. Set `LLM_API_KEY` only when you intend to run live extraction. `LLM_TIMEOUT_SECONDS` is the total deadline for extraction and its optional repair, capped at 45 seconds. Never put the LLM key in frontend code or a `VITE_` variable; keep `.env`, `.venv`, `node_modules`, caches and build output out of Git. Commit only sanitized `.env.example` files.
 
 ## Testing and evaluation
 
