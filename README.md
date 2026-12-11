@@ -4,7 +4,7 @@
 
 An AI-assisted, evidence-based project requirement analysis platform that helps freelancers, student teams and small development teams turn informal client requests into structured, actionable project briefs.
 
-> **Project status:** Phase 7 connects the analysis and refinement APIs to the backend pipeline. The frontend workspace can check the API connection. Team SYNTAX — SRM Institute of Science and Technology.
+> **Project status:** Phase 8 adds the frontend workspace for analysis, source evidence, readiness, clarifications, and editable outputs. Team SYNTAX — SRM Institute of Science and Technology.
 
 ## The problem
 
@@ -251,6 +251,10 @@ VITE_API_BASE_URL=http://127.0.0.1:8000
 Copy `backend/.env.example` to `backend/.env` for local overrides, or set the variables in the backend process environment. Set `GEMINI_API_KEY` for Gemini. Existing Gemini setups can also use `LLM_API_KEY`. For OpenAI, set `LLM_PROVIDER=openai`, `LLM_MODEL=gpt-4o-mini`, and `LLM_API_KEY`. `LLM_TIMEOUT_SECONDS` is the total deadline for extraction and its optional repair, capped at 45 seconds. Never put the LLM key in frontend code or a `VITE_` variable; keep `.env`, `.venv`, `node_modules`, caches and build output out of Git. Commit only sanitized `.env.example` files.
 
 ## Testing and evaluation
+
+Run `npm test` and `npm run build` from `frontend/`. Start the Vite app and select **Open offline demo** to explore the synthetic bookshop snapshot without contacting the backend for analysis or using Gemini quota. In **Clarifications**, load and submit the sample deadline answer to see the revision and readiness update.
+
+The live workspace uses the configured backend. It keeps the last successful signed snapshot and answer drafts in browser memory when a refinement fails. Local Markdown edits are separate from that snapshot. Refreshing the page clears the active workspace.
 
 From `backend/`, once tests and dependencies are implemented:
 

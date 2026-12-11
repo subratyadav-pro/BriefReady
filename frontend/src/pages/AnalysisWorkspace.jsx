@@ -1,35 +1,251 @@
-import { useState } from 'react';
-import { checkBackendHealth } from '../api/briefReadyClient.js';
+import { useEffect, useRef, useState } from 'react';
+import { briefReadyClient } from '../api/briefReadyClient.js';
+import ClarificationsPanel from '../components/ClarificationsPanel.jsx';
+import EvidenceViewer from '../components/EvidenceViewer.jsx';
+import OutputPanel from '../components/OutputPanel.jsx';
+import ReadinessPanel from '../components/ReadinessPanel.jsx';
+import RequestForm from '../components/RequestForm.jsx';
+import RequirementsPanel from '../components/RequirementsPanel.jsx';
+import { EmptyState } from '../components/WorkspaceUI.jsx';
+import demoFixture from '../data/demoBookshop.json';
 
-export default function AnalysisWorkspace() {
-  const [pending, setPending] = useState(false);
-  const [status, setStatus] = useState('Backend connection has not been checked.');
+const tabs = [
+  { key: 'requirements', label: 'Requirements' },
+  { key: 'clarifications', label: 'Clarifications' },
+  { key: 'brief', label: 'Project brief' },
+];
 
-  async function checkConnection() {
-    setPending(true);
-    setStatus('Checking backend connection...');
+const firstEvidence = (analysis) => analysis.requirements.find((item) => item.status === 'confirmed' && item.evidence.length)
+  ?? analysis.requirements.find((item) => item.evidence.length);
+
+export default function AnalysisWorkspace({ client = briefReadyClient }) {
+  const [mode, setMode] = useState('live');
+  const [health, setHealth] = useState('checking');
+  const [text, setText] = useState('');
+  const [requestVersion, setRequestVersion] = useState(0);
+  const [live, setLive] = useState(null);
+  const [demoResult, setDemoResult] = useState(demoFixture.initial);
+  const [liveDrafts, setLiveDrafts] = useState({});
+  const [demoDrafts, setDemoDrafts] = useState({});
+  const [liveBrief, setLiveBrief] = useState(null);
+  const [demoBrief, setDemoBrief] = useState(null);
+  const [livePreviousScore, setLivePreviousScore] = useState(null);
+  const [tab, setTab] = useState('requirements');
+  const [selectedId, setSelectedId] = useState(null);
+  const [sourceId, setSourceId] = useState(null);
+  const [selectionVersion, setSelectionVersion] = useState(0);
+  const [operation, setOperation] = useState(null);
+  const [errors, setErrors] = useState({});
+  const [feedback, setFeedback] = useState('');
+  const pending = useRef(false);
+
+  const demo = mode === 'demo';
+  const analysis = demo ? demoResult : live;
+  const drafts = demo ? demoDrafts : liveDrafts;
+  const setDrafts = demo ? setDemoDrafts : setLiveDrafts;
+  const localBrief = demo ? demoBrief : liveBrief;
+  const setLocalBrief = demo ? setDemoBrief : setLiveBrief;
+  const previousScore = demo && analysis.revision > 1 ? demoFixture.initial.readiness.score : demo ? null : livePreviousScore;
+  const selected = analysis?.requirements.find((item) => item.id === selectedId);
+  const busy = Boolean(operation);
+
+  useEffect(() => {
+    let current = true;
+    client.checkBackendHealth().then(
+      () => { if (current) setHealth('online'); },
+      () => { if (current) setHealth('offline'); },
+    );
+    return () => { current = false; };
+  }, [client]);
+
+  async function recheckHealth() {
+    if (health === 'checking') return;
+    setHealth('checking');
+    try { await client.checkBackendHealth(); setHealth('online'); }
+    catch { setHealth('offline'); }
+  }
+
+  function resetSelection(snapshot) {
+    const item = snapshot && firstEvidence(snapshot);
+    setSelectedId(item?.id ?? null);
+    setSourceId(item?.evidence[0]?.source_id ?? null);
+  }
+
+  function switchMode() {
+    if (pending.current) return;
+    setMode(demo ? 'live' : 'demo');
+    setTab('requirements');
+    setFeedback('');
+    resetSelection(demo ? live : demoResult);
+  }
+
+  function resetWorkspace() {
+    if (pending.current) return;
+    if (demo) {
+      setDemoResult(demoFixture.initial);
+      setDemoDrafts({});
+      setDemoBrief(null);
+      resetSelection(demoFixture.initial);
+    } else {
+      setText('');
+      setRequestVersion((version) => version + 1);
+      setLive(null);
+      setLiveDrafts({});
+      setLiveBrief(null);
+      setLivePreviousScore(null);
+      setErrors({});
+      resetSelection(null);
+    }
+    setFeedback('');
+    setTab('requirements');
+  }
+
+  async function run(kind, work) {
+    if (pending.current) return false;
+    pending.current = true;
+    setOperation(kind);
+    setErrors((old) => ({ ...old, [kind]: '' }));
+    setFeedback('');
     try {
-      await checkBackendHealth();
-      setStatus('Backend connected.');
-    } catch {
-      setStatus('Could not reach the backend. Start the API and try again.');
+      await work();
+      return true;
+    } catch (error) {
+      setErrors((old) => ({ ...old, [kind]: error.message }));
+      return false;
     } finally {
-      setPending(false);
+      pending.current = false;
+      setOperation(null);
     }
   }
 
-  return (
-    <main className="mx-auto max-w-xl px-6 py-16">
-      <h1 className="mb-6 text-4xl font-bold">BriefReady</h1>
-      <button
-        type="button"
-        onClick={checkConnection}
-        disabled={pending}
-        className="rounded bg-slate-900 px-4 py-2 text-white disabled:opacity-60"
-      >
-        Check backend connection
-      </button>
-      <p role="status" className="mt-4">{status}</p>
+  function analyze() {
+    return run('analyze', async () => {
+      const next = await client.analyze(text);
+      setHealth('online');
+      setLive(next);
+      setLivePreviousScore(null);
+      setLiveDrafts({});
+      setLiveBrief(null);
+      setErrors({});
+      setTab('requirements');
+      setSelectionVersion((version) => version + 1);
+      resetSelection(next);
+      setFeedback('Analysis ready.');
+    });
+  }
+
+  function refine(changes, kind) {
+    return run(kind, async () => {
+      const next = await client.refine(live, changes);
+      if (next.analysis_id !== live.analysis_id || next.revision !== live.revision + 1) {
+        throw new Error('The backend returned an unexpected revision. The previous analysis is preserved.');
+      }
+      setLivePreviousScore(live.readiness.score);
+      setLive(next);
+      setHealth('online');
+      if (changes.answers) setLiveDrafts({});
+      setFeedback(`Revision ${next.revision} is ready.`);
+    });
+  }
+
+  function submitAnswers(answers) {
+    if (!demo) return refine({ answers }, 'answers');
+    const [answer] = answers;
+    if (demoResult.revision === 1 && answers.length === 1
+      && answer.question_id === demoFixture.questionId && answer.answer === demoFixture.answer) {
+      setDemoResult(demoFixture.refined);
+      setDemoDrafts({});
+      setFeedback('Demo revision 2 is ready.');
+    }
+  }
+
+  function focusEvidence(scrollOnDesktop = false) {
+    if (!scrollOnDesktop && !globalThis.matchMedia('(max-width: 820px)').matches) return;
+    requestAnimationFrame(() => document.getElementById('evidence-viewer')?.focus());
+  }
+
+  function selectRequirement(item, fromList = false) {
+    if (!fromList) {
+      setTab('requirements');
+      setSelectionVersion((value) => value + 1);
+    }
+    setSelectedId(item.id);
+    setSourceId(item.evidence[0]?.source_id ?? analysis.sources[0]?.source_id);
+    if (fromList) focusEvidence();
+    else requestAnimationFrame(() => document.getElementById('requirements-title')?.focus());
+  }
+
+  function openSource(id, requirementId) {
+    setTab('requirements');
+    setSelectionVersion((value) => value + 1);
+    setSourceId(id);
+    setSelectedId(requirementId);
+    focusEvidence(true);
+  }
+
+  return <>
+    <a className="skip-link" href="#main-workspace">Skip to workspace</a>
+    <header className="app-header">
+      <div className="header-inner">
+        <div className="brand"><span className="brand-mark" aria-hidden="true"><i /><i /><i /></span>BriefReady<span className="brand-divider" /><span className="brand-area">Workspace</span></div>
+        <div className="header-actions">
+          {!demo && <button type="button" className="health-button" onClick={recheckHealth} disabled={health === 'checking'}
+            title="Check backend connection">
+            <i className={`health-dot ${health}`} />{health === 'online' ? 'Backend connected' : health === 'offline' ? 'Backend offline' : 'Checking backend'}
+          </button>}
+          <button type="button" className="button button-small" onClick={switchMode} disabled={busy}>
+            {demo ? 'Back to live workspace' : 'Open offline demo'} <span aria-hidden="true">↗</span>
+          </button>
+        </div>
+      </div>
+    </header>
+    <main id="main-workspace" className="workspace">
+      <div className="workspace-heading">
+        <div>
+          <h1>{demo ? 'Bookshop project demo' : 'Project workspace'}</h1>
+          <p>{demo ? 'Inspect a sample client request and resolve its delivery deadline.' : 'Turn a client request into an evidence-backed project brief.'}</p>
+        </div>
+        <div className="workspace-actions">
+          {analysis && <span className="revision">Revision {analysis.revision}</span>}
+          {(analysis || text) && <button type="button" className="button button-quiet button-small" onClick={resetWorkspace} disabled={busy}>
+            {demo ? 'Reset demo' : 'Reset workspace'}
+          </button>}
+        </div>
+      </div>
+      {demo && <p className="demo-banner"><strong>Offline demo</strong><span>Synthetic fixture data · No API calls</span></p>}
+      <p className="sr-only" role="status">{feedback}</p>
+      <div className="workspace-grid">
+        <div className="workspace-main">
+          {!demo && <RequestForm key={requestVersion} text={text} onChange={setText} onAnalyze={analyze} error={errors.analyze}
+            analyzing={operation === 'analyze'} busy={busy} analyzed={Boolean(analysis)} />}
+          {analysis ? <>
+            <nav className="workspace-nav" aria-label="Analysis sections">
+              {tabs.map((item) => <button key={item.key} aria-pressed={tab === item.key} type="button" onClick={() => setTab(item.key)}>
+                {item.label}
+                {item.key !== 'brief' && <span>{item.key === 'requirements' ? analysis.requirements.length : analysis.questions.length}</span>}
+              </button>)}
+            </nav>
+            {tab === 'requirements' && <RequirementsPanel key={`${mode}-${analysis.analysis_id}-${selectionVersion}`}
+              requirements={analysis.requirements} selectedId={selectedId} onSelect={selectRequirement}
+              onSave={(edit) => refine({ edits: [edit] }, 'edit')} busy={busy} error={demo ? '' : errors.edit} demo={demo} />}
+            {tab === 'clarifications' && <ClarificationsPanel analysis={analysis} drafts={drafts}
+              setDraft={(id, value) => setDrafts((old) => ({ ...old, [id]: value }))}
+              onSubmit={submitAnswers} refining={operation === 'answers'} busy={busy} error={demo ? '' : errors.answers}
+              demo={demo ? demoFixture : null} onSource={openSource} />}
+            {tab === 'brief' && <OutputPanel analysis={analysis} draft={localBrief}
+              onDraft={(value) => setLocalBrief((old) => ({ text: value, revision: old?.revision ?? analysis.revision }))}
+              onResetDraft={() => setLocalBrief(null)} onRequirement={selectRequirement} />}
+          </> : <section className="panel no-analysis"><EmptyState title="No analysis yet">
+            Results will appear here with requirements, clarification questions, and the project brief.
+          </EmptyState></section>}
+        </div>
+        <div className="workspace-sidebar">
+          <ReadinessPanel readiness={analysis?.readiness} requirements={analysis?.requirements}
+            previousScore={previousScore} onBlocker={selectRequirement} />
+          {analysis && tab === 'requirements' && <EvidenceViewer sources={analysis.sources}
+            selected={selected} sourceId={sourceId} onSource={setSourceId} />}
+        </div>
+      </div>
     </main>
-  );
+  </>;
 }
