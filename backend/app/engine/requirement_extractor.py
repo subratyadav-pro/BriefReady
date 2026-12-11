@@ -43,7 +43,7 @@ async def extract_requirements(
             {"source_id": item.source_id, "requirement_id": item.requirement_id}
             for item in clarifications
         ]
-    source_data = json.dumps(payload)
+    source_data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
     schema = ExtractionResult.model_json_schema()
     loop = asyncio.get_running_loop()
     deadline = loop.time() + settings.llm_timeout_seconds

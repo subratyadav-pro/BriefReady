@@ -166,6 +166,8 @@ By default, signatures use a process-local random key. Set a shared `SNAPSHOT_SI
 
 Provider outages and invalid model output both return HTTP 502, with codes `provider_unavailable` and `provider_invalid_output` respectively. An upstream size rejection returns `provider_payload_too_large`. Rate limits and timeouts keep their separate HTTP 429 and 504 responses. Backend warning logs identify the operation, failure class, processing stage, and upstream HTTP status where available. Responses and logs omit provider payloads and credentials.
 
+A refinement containing only explicitly linked, unqualified dates or currency amounts for the deadline or budget is handled by the backend rules. Other answers go through the configured provider with their source history. When the upstream provider supplies a valid wait time for rate limiting or temporary unavailability, the API passes it through as `Retry-After`. Retrying still requires a user action.
+
 ## Phase 1 local setup (Windows PowerShell)
 
 From the project root, start the API in one terminal:

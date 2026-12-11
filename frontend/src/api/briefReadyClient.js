@@ -7,6 +7,8 @@ const messages = {
   provider_unavailable: 'The AI provider is unavailable. Your work is preserved. Retry when it is back.',
   provider_invalid_output: 'The provider returned a result the backend could not verify. Retry the request.',
   provider_payload_too_large: 'The provider could not process this much text. Try a shorter request.',
+  provider_request_rejected: 'The provider rejected the request. Check the backend model configuration before retrying.',
+  provider_refused: 'The provider declined the request. Review the submitted text before retrying.',
   provider_timeout: 'The provider took too long. Your work is preserved. Try again.',
 };
 
@@ -35,6 +37,11 @@ export function createBriefReadyClient(baseUrl = apiBaseUrl, fetchRequest = glob
     const data = await response.json().catch(() => null);
     if (!response.ok) {
       const code = data?.error?.code;
+      const delay = Number(response.headers.get('Retry-After'));
+      if ((response.status === 429 || code === 'provider_unavailable')
+          && Number.isInteger(delay) && delay >= 1 && delay <= 3600) {
+        throw new Error(`The AI provider is temporarily unavailable. Wait ${delay} seconds before retrying. Your work is preserved.`);
+      }
       throw new Error(Object.hasOwn(messages, code) ? messages[code] : `Request failed (HTTP ${response.status}). Try again.`);
     }
     return data;
