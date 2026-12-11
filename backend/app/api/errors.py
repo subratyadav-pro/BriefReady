@@ -17,7 +17,7 @@ class ErrorResponse(BaseModel):
 
 
 ERRORS = {
-    400: ("invalid_request", "The request could not be processed."),
+    400: ("invalid_snapshot", "Use an unchanged analysis snapshot returned by this server."),
     413: ("body_too_large", "The JSON request body must be at most 128 KiB."),
     422: (
         "validation_error",
@@ -28,7 +28,6 @@ ERRORS = {
     ),
     429: ("rate_limited", "Too many requests. Try again later."),
     500: ("internal_error", "An unexpected error occurred."),
-    501: ("analysis_not_implemented", "The requirements analysis engine is not implemented yet."),
     502: ("provider_unavailable", "The analysis provider did not return a usable response."),
     504: ("provider_timeout", "The analysis provider timed out."),
 }

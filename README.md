@@ -4,7 +4,7 @@
 
 An AI-assisted, evidence-based project requirement analysis platform that helps freelancers, student teams and small development teams turn informal client requests into structured, actionable project briefs.
 
-> **Project status:** Phase 6 adds readiness calculation, editable Markdown briefs, and deliverables checklists to the backend engine. The workspace can check the API connection. The analysis and refinement endpoints validate requests and return HTTP 501 until the full pipeline is wired. Team SYNTAX — SRM Institute of Science and Technology.
+> **Project status:** Phase 7 connects the analysis and refinement APIs to the backend pipeline. The frontend workspace can check the API connection. Team SYNTAX — SRM Institute of Science and Technology.
 
 ## The problem
 
@@ -142,7 +142,7 @@ This is a proposed structure, not a listing of existing files. Create package in
 | POST | `/api/analyze` | Analyze a new project request |
 | POST | `/api/refine` | Reanalyze with client answers or human edits |
 
-The planned success response for both POST endpoints is HTTP 200 with an Analysis. During Phase 6, valid requests return HTTP 501 with error code `analysis_not_implemented`. Invalid fields or references return HTTP 422, and request bodies over 128 KiB return HTTP 413. Errors use `{error: {code, message}}`. The original message is limited to 10,000 Unicode code points, each answer to 2,000, and each session to 20 answers.
+Both POST endpoints return HTTP 200 with an `Analysis` snapshot on success. Invalid or unsigned snapshots return HTTP 400 when they pass field validation but fail signature verification. Invalid fields or references return HTTP 422, and request bodies over 128 KiB return HTTP 413. Provider rate limits, unavailable or invalid provider responses, and timeouts return HTTP 429, 502, and 504 respectively. Unexpected failures return HTTP 500. Errors use `{error: {code, message}}`. The original message is limited to 10,000 Unicode code points, each answer to 2,000, and each session to 20 answers. The body limit also applies to snapshots with long histories.
 
 Example analyze request:
 
@@ -160,7 +160,9 @@ The Phase 5 engine uses category applicability and source cues to find missing d
 
 The Phase 6 analysis service assembles and validates the complete output snapshot. Readiness counts only applicable categories and resolves a category only after all required decisions are confirmed. The brief groups confirmed requirements by topic and keeps pending decisions, blockers, and questions visible. Checklist entries retain their requirement IDs and distinguish confirmed deliverables from pending decisions.
 
-Refinement accepts the previous analysis, linked answers and edits. Server-side validation and recalculation are required; do not trust client-provided statuses or scores. The SRS contains the full proposed model and error contract.
+Analysis starts at revision 1 with a unique `analysis_id`. To refine, send `{previous, answers, edits}` with at least one answer or edit. Pass the entire previous HTTP response body, including its `snapshot_token`, as `previous`. Each answer contains `requirement_id`, `answer`, and an optional `question_id`. Each edit contains `requirement_id` and either `proposed_text` or `review_status`, or both. The server authenticates the previous snapshot, retains source history, preserves `analysis_id` and increments the revision. It rebuilds questions, readiness, the brief, and the checklist. Edit-only requests use the authenticated server decisions and evidence without contacting the LLM.
+
+By default, signatures use a process-local random key. Set a shared `SNAPSHOT_SIGNING_KEY` of at least 32 characters in the backend environment for snapshots to survive restarts or work across instances. Server signing protects snapshot integrity. The stateless API can accept older authentic snapshots within the same signing session.
 
 ## Phase 1 local setup (Windows PowerShell)
 
@@ -234,6 +236,7 @@ LLM_PROVIDER=gemini
 LLM_MODEL=gemini-3.5-flash-lite
 GEMINI_API_KEY=
 LLM_TIMEOUT_SECONDS=30
+LLM_MAX_ATTEMPTS=2
 ALLOWED_ORIGINS=http://localhost:5173
 ```
 

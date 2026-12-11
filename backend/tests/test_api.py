@@ -1,8 +1,53 @@
 import asyncio
+import json
 
+import pytest
 from httpx import ASGITransport, AsyncClient
 
+from app.api.routes import get_provider, get_settings
+from app.config.settings import Settings
 from app.main import app
+from app.schemas.analysis import Analysis, MAX_BODY_BYTES
+from app.services.llm_provider import ProviderRateLimited, ProviderTimeout, ProviderUnavailable
+
+
+class OfflineProvider:
+    def __init__(self):
+        self.calls = []
+        self.response = None
+        self.error = None
+
+    async def complete(self, *, source_data, **kwargs):
+        sources = json.loads(source_data)["sources"]
+        self.calls.append(sources)
+        if self.error:
+            raise self.error
+        if self.response is not None:
+            return self.response
+        text = sources[0]["text"]
+        return json.dumps({"candidates": [
+            {
+                "category": category, "statement": quote, "basis": "explicit",
+                "evidence": [{"source_id": sources[0]["source_id"], "quote": quote}],
+                "ambiguity": None, "potential_conflict": None,
+            }
+            for category, quote in (
+                ("deliverables", "Build a portfolio website."),
+                ("deliverables", "Include Home and Contact pages."),
+                ("timeline", "Deliver ASAP."),
+            ) if quote in text
+        ]})
+
+
+@pytest.fixture(autouse=True)
+def offline_provider(monkeypatch):
+    provider = OfflineProvider()
+    monkeypatch.setitem(app.dependency_overrides, get_provider, lambda: provider)
+    monkeypatch.setitem(app.dependency_overrides, get_settings, lambda: Settings(
+        _env_file=None, llm_provider="gemini", gemini_api_key=None, llm_api_key=None,
+        llm_max_attempts=2, snapshot_signing_key=None,
+    ))
+    return provider
 
 
 async def request_health(origin: str | None = None):
@@ -36,14 +81,21 @@ async def request_api(method, path, **kwargs):
         return await client.request(method, path, **kwargs)
 
 
-def test_valid_analyze_and_refine_have_explicit_unimplemented_response(analysis_payload):
-    analyze = asyncio.run(request_api("POST", "/api/analyze", json={"request_text": "Build a site."}))
-    refine = asyncio.run(request_api("POST", "/api/refine", json={
-        "previous": analysis_payload, "answers": [{"requirement_id": "deadline", "answer": "June."}],
+def snapshot(response):
+    assert response.status_code == 200
+    result = Analysis.model_validate_json(response.content)
+    assert result.snapshot_token
+    return result
+
+
+def analyze(text):
+    return snapshot(asyncio.run(request_api("POST", "/api/analyze", json={"request_text": text})))
+
+
+def refine(previous, **changes):
+    return asyncio.run(request_api("POST", "/api/refine", json={
+        "previous": previous.model_dump(mode="json"), **changes,
     }))
-    for response in (analyze, refine):
-        assert response.status_code == 501
-        assert response.json()["error"]["code"] == "analysis_not_implemented"
 
 
 def test_schema_errors_do_not_echo_request_text():
@@ -85,7 +137,7 @@ def test_analyze_allows_json_cors_preflight():
     assert response.headers["access-control-allow-origin"] == origin
 
 
-def test_openapi_documents_success_and_placeholder_contracts():
+def test_openapi_documents_success_and_error_contracts():
     response = asyncio.run(request_api("GET", "/openapi.json"))
     paths = response.json()["paths"]
     for path, schema in (("/api/analyze", "AnalyzeRequest"), ("/api/refine", "RefineRequest")):
@@ -94,7 +146,9 @@ def test_openapi_documents_success_and_placeholder_contracts():
         assert request_schema["$ref"].endswith(f"/{schema}")
         responses = operation["responses"]
         assert responses["200"]["content"]["application/json"]["schema"]["$ref"].endswith("/Analysis")
-        assert responses["501"]["content"]["application/json"]["schema"]["$ref"].endswith("/ErrorResponse")
+        assert "501" not in responses
+        for status in ("400", "413", "422", "429", "500", "502", "504"):
+            assert responses[status]["content"]["application/json"]["schema"]["$ref"].endswith("/ErrorResponse")
 
 
 def test_body_limit_accepts_exactly_128_kib():
@@ -103,7 +157,7 @@ def test_body_limit_accepts_exactly_128_kib():
         "POST", "/api/analyze", content=body.ljust(128 * 1024),
         headers={"Content-Type": "application/json"},
     ))
-    assert response.status_code == 501
+    assert response.status_code == 200
 
 
 def test_malformed_json_has_normalized_error():
@@ -113,3 +167,160 @@ def test_malformed_json_has_normalized_error():
     ))
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "validation_error"
+
+
+def test_analysis_and_refinement_preserve_provenance_and_regenerate_outputs(offline_provider):
+    text = "  \U0001f4da\r\nBuild a portfolio website. Include Home and Contact pages. Deliver ASAP.  "
+    first = analyze(text)
+    assert first.analysis_id != analyze(text).analysis_id
+    assert first.revision == 1
+    assert first.sources[0].text == text
+    deliverables = next(item for item in first.requirements if item.id == "decision:deliverables")
+    assert deliverables.evidence[0].start == text.index("Build")
+    assert len(text[:deliverables.evidence[0].start].encode("utf-16-le")) // 2 == deliverables.evidence[0].start + 1
+    deadline = "decision:delivery_deadline"
+    question = next(item for item in first.questions if item.requirement_id == deadline)
+    assert deadline in first.readiness.blocker_ids
+    second = snapshot(refine(first, answers=[
+        {"requirement_id": deadline, "question_id": question.id, "answer": "Deliver by 2027-01-15."},
+    ], edits=[{"requirement_id": deliverables.id, "proposed_text": "Include a shopping cart."}]))
+    assert second.analysis_id == first.analysis_id and second.revision == 2
+    assert second.sources[0] == first.sources[0]
+    assert second.sources[-1].text == "Deliver by 2027-01-15."
+    assert second.clarifications[0].source_id == second.sources[-1].source_id
+    assert second.clarifications[0].question_id == question.id
+    assert [item.id for item in second.requirements] == [item.id for item in first.requirements]
+    assert deadline not in second.readiness.blocker_ids
+    assert not any(item.id == question.id for item in second.questions)
+    assert "Deliver by 2027-01-15." in second.brief
+    edited = next(item for item in second.requirements if item.id == deliverables.id)
+    assert edited.status == "unclear" and edited.origin == "user" and edited.review_status == "edited"
+    assert edited.evidence == deliverables.evidence
+    assert any(item.text == "Pending (unclear): Include a shopping cart." for item in second.checklist)
+    assert len(offline_provider.calls) == 3
+
+
+def test_conflicting_answers_then_explicit_correction_recalculate_readiness():
+    deadline = "decision:delivery_deadline"
+    first = analyze("Build a portfolio website. Include Home and Contact pages. Deliver ASAP.")
+
+    def answer(previous, text):
+        return snapshot(refine(previous, answers=[{"requirement_id": deadline, "answer": text}]))
+
+    second = answer(first, "Deliver by 2027-01-15.")
+    assert second.readiness.resolved_categories == first.readiness.resolved_categories + 1
+    third = answer(second, "Deliver by 2027-01-22.")
+    assert third.readiness.resolved_categories == first.readiness.resolved_categories
+    assert deadline in third.readiness.blocker_ids
+    assert any("take precedence" in item.text for item in third.questions if item.requirement_id == deadline)
+    fourth = answer(third, "Correction: Deliver by 2027-02-01.")
+    assert fourth.readiness.score == second.readiness.score
+    assert deadline not in fourth.readiness.blocker_ids
+    assert fourth.sources[:-1] == third.sources
+    assert fourth.clarifications[:-1] == third.clarifications
+
+
+def test_edit_only_rebuilds_output_without_provider(offline_provider):
+    first = analyze("Build a portfolio website.")
+    second = snapshot(refine(first, edits=[
+        {"requirement_id": "decision:deliverables", "review_status": "verified"},
+    ]))
+    assert next(item for item in second.requirements if item.id == "decision:deliverables").review_status == "verified"
+    assert second.readiness == first.readiness and second.revision == 2
+    assert len(offline_provider.calls) == 1
+
+
+@pytest.mark.parametrize("target", ["analysis_id", "revision", "brief", "source_text", "unsigned"])
+def test_tampered_snapshots_are_rejected_before_provider(target, offline_provider):
+    first = analyze("Build a portfolio website.")
+    data = first.model_dump(mode="json")
+    if target == "source_text":
+        data["sources"][0]["text"] += " Altered."
+    elif target == "unsigned":
+        data.pop("snapshot_token")
+    else:
+        data[target] = 99 if target == "revision" else "tampered"
+    response = asyncio.run(request_api("POST", "/api/refine", json={
+        "previous": data,
+        "answers": [{"requirement_id": "decision:delivery_deadline", "answer": "Deliver today."}],
+    }))
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "invalid_snapshot"
+    assert len(offline_provider.calls) == 1
+
+
+@pytest.mark.parametrize("answer", [
+    {"requirement_id": "unknown", "answer": "Use Stripe."},
+    {"requirement_id": "decision:delivery_deadline", "question_id": "question:decision:scope", "answer": "Friday"},
+])
+def test_invalid_references_fail_before_provider(answer, offline_provider):
+    first = analyze("Build a portfolio website.")
+    assert refine(first, answers=[answer]).status_code == 422
+    assert len(offline_provider.calls) == 1
+
+
+@pytest.mark.parametrize(("error", "status"), [
+    (ProviderRateLimited, 429), (ProviderTimeout, 504), (ProviderUnavailable, 502), (RuntimeError, 500),
+])
+def test_errors_hide_sensitive_details(offline_provider, caplog, error, status):
+    offline_provider.error = error("PRIVATE PAYLOAD")
+    response = asyncio.run(request_api("POST", "/api/analyze", json={"request_text": "PRIVATE INPUT"}))
+    assert response.status_code == status
+    assert "PRIVATE" not in response.text
+    assert "PRIVATE" not in caplog.text
+
+
+def test_invalid_provider_output_is_not_fabricated(offline_provider):
+    offline_provider.response = "PRIVATE BAD JSON"
+    response = asyncio.run(request_api("POST", "/api/analyze", json={"request_text": "Build a site."}))
+    assert response.status_code == 502
+    assert len(offline_provider.calls) == 2
+    assert "PRIVATE" not in response.text
+
+
+def test_missing_credentials_are_generic(monkeypatch):
+    monkeypatch.setitem(app.dependency_overrides, get_provider, lambda: None)
+    response = asyncio.run(request_api("POST", "/api/analyze", json={"request_text": "Build a site."}))
+    assert response.status_code == 502
+    assert response.json()["error"]["code"] == "provider_unavailable"
+
+
+def test_realistic_refinement_body_and_session_limit():
+    first = analyze("Build a portfolio website. " + "Notes " * 400)
+    answers = [{"requirement_id": "decision:scope", "answer": f"Consider region {n}. " + "details " * 50}
+               for n in range(20)]
+    assert len(json.dumps({"previous": first.model_dump(mode="json"), "answers": answers}).encode()) < MAX_BODY_BYTES
+    final = snapshot(refine(first, answers=answers))
+    assert len(final.clarifications) == 20
+    assert refine(final, answers=answers[:1]).status_code == 422
+
+
+def test_unrelated_answer_does_not_restore_a_stale_deadline():
+    first = analyze("Build a portfolio website. Deliver ASAP.")
+    deadline = "decision:delivery_deadline"
+    second = snapshot(refine(first, answers=[
+        {"requirement_id": deadline, "answer": "Deliver by 2027-01-15."},
+    ]))
+    third = snapshot(refine(second, answers=[
+        {"requirement_id": "decision:scope", "answer": "Include public pages only."},
+    ]))
+    assert next(item for item in third.requirements if item.id == deadline).status == "confirmed"
+    assert deadline not in third.readiness.blocker_ids
+    assert "Deliver by 2027-01-15." in third.brief
+
+
+def test_explicit_payment_provider_correction_preserves_earlier_sources():
+    first = analyze("Build an online store.")
+    provider = "decision:payment_provider"
+    second = snapshot(refine(first, answers=[
+        {"requirement_id": provider, "answer": "Use Stripe."},
+        {"requirement_id": provider, "answer": "Use Razorpay."},
+    ]))
+    assert provider in second.readiness.blocker_ids
+    third = snapshot(refine(second, answers=[
+        {"requirement_id": provider, "answer": "Correction: Use PayPal."},
+    ]))
+    assert third.sources[:-1] == second.sources
+    assert third.clarifications[:-1] == second.clarifications
+    assert provider not in third.readiness.blocker_ids
+    assert next(item for item in third.requirements if item.id == provider).status == "confirmed"

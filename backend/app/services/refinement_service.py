@@ -6,7 +6,9 @@ from collections.abc import Sequence
 from ..config.categories import Category, category_rules
 from ..config.decision_rules import DECISIONS
 from ..config.settings import Settings
-from ..engine.ambiguity_detector import ANSWER_RECONCILIATION_REASON, SUPERSEDES, budget_values, deadline_values
+from ..engine.ambiguity_detector import (
+    ANSWER_RECONCILIATION_REASON, NEGATION, SUPERSEDES, budget_values, deadline_values,
+)
 from ..engine.clarification_history import ClarificationHistory
 from ..engine.evidence_validator import index_sources, validate_evidence
 from ..engine.missing_decision_analyser import SLOT_PREFIX, DecisionAnalysis, infer_project_context
@@ -89,12 +91,39 @@ def _structured_answer(
         item, answer.answer.strip(), history,
         [CandidateQuote(source_id=answer.source_id, quote=answer.answer)],
     )
+    if selected.status == RequirementStatus.CONFIRMED and NEGATION.search(answer.answer):
+        selected = selected.model_copy(update={
+            "status": RequirementStatus.UNCLEAR,
+            "reason": "The answer rules out a value without confirming the replacement.",
+        })
     if selected.status == RequirementStatus.UNCLEAR:
         citations = [*_citations(item), *_citations(selected)]
         selected = selected.model_copy(update={
             "evidence": validate_evidence(citations, index_sources(history.sources)),
         })
     return selected
+
+
+def _explicit_correction(
+    item: Requirement, history: ClarificationHistory, latest: Clarification,
+) -> Requirement | None:
+    key = item.id.removeprefix(SLOT_PREFIX) if item.id.startswith(SLOT_PREFIX) else ""
+    rule = DECISIONS.get(key)
+    if rule is None or not (SUPERSEDES.search(latest.answer) and rule.cue.search(latest.answer)):
+        return None
+    # Earlier answers remain part of the snapshot. Exclude them from evaluating this replacement.
+    older_sources = {
+        answer.source_id for answer in history.answers
+        if answer.requirement_id == item.id and answer.id != latest.id
+    }
+    current = ClarificationHistory(
+        tuple(source for source in history.sources if source.source_id not in older_sources),
+        tuple(answer for answer in history.answers if answer.source_id not in older_sources),
+    )
+    corrected = _reclassify(item, latest.answer.strip(), current, [
+        CandidateQuote(source_id=latest.source_id, quote=latest.answer),
+    ])
+    return corrected if corrected.status == RequirementStatus.CONFIRMED else None
 
 
 def _refresh_answered(
@@ -104,6 +133,8 @@ def _refresh_answered(
         return structured
 
     latest = answers[-1]
+    if corrected := _explicit_correction(previous, history, latest):
+        return corrected
     if current is not None and any(span.source_id == latest.source_id for span in current.evidence):
         if (
             previous.id == f"{SLOT_PREFIX}payment_provider"
@@ -146,15 +177,23 @@ def _reconcile(
     for answer in new_answers:
         answers_by_id[answer.requirement_id].append(answer)
 
+    linked_sources = defaultdict(set)
+    for answer in history.answers:
+        linked_sources[answer.requirement_id].add(answer.source_id)
+
     merged = []
     for old in previous:
         candidate = fresh.pop(old.id, None)
         answers = answers_by_id[old.id]
+        prior_clarifications = linked_sources[old.id].intersection(span.source_id for span in old.evidence)
         if answers:
             item = _refresh_answered(old, candidate, history, answers)
             if item.requirement != old.requirement or item.status != old.status:
                 item = item.model_copy(update={"review_status": ReviewStatus.PENDING})
-        elif old.origin == Origin.USER or candidate is None or _is_source_fallback(candidate):
+        elif (
+            old.origin == Origin.USER or candidate is None or _is_source_fallback(candidate)
+            or (prior_clarifications and prior_clarifications.isdisjoint(span.source_id for span in candidate.evidence))
+        ):
             item = _carry_forward(old, history)
         elif candidate.requirement == old.requirement and candidate.status == old.status:
             item = candidate.model_copy(update={"review_status": old.review_status})
