@@ -25,7 +25,9 @@ async def build_decisions(
     history: ClarificationHistory, *, settings: Settings,
     provider: LLMProvider | None = None, context: ProjectContext | None = None,
 ) -> DecisionAnalysis:
-    extraction = await extract_requirements(history.sources, settings=settings, provider=provider)
+    extraction = await extract_requirements(
+        history.sources, settings=settings, provider=provider, clarifications=history.answers,
+    )
     return analyse_missing_decisions(
         extraction.candidates, history.sources, context=context, clarifications=history.answers,
     )

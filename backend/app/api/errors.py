@@ -38,8 +38,11 @@ ANALYSIS_ERRORS = {
 }
 
 
-def error_response(status: int, headers: dict[str, str] | None = None) -> JSONResponse:
-    code, message = ERRORS.get(status, ("http_error", "The request could not be completed."))
+def error_response(
+    status: int, headers: dict[str, str] | None = None, *,
+    detail: tuple[str, str] | None = None,
+) -> JSONResponse:
+    code, message = detail or ERRORS.get(status, ("http_error", "The request could not be completed."))
     body = ErrorResponse(error=ErrorDetail(code=code, message=message))
     return JSONResponse(body.model_dump(), status_code=status, headers=headers)
 

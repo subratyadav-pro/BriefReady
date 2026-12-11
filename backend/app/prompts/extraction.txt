@@ -16,3 +16,5 @@ Use explicit for requirements directly stated by the client. Use inferred only f
 For each candidate include at least one exact, contiguous quote copied verbatim from the declared source_id, preserving capitalization, Unicode, and whitespace. Evidence can come from the original request or any clarification. Use only provided source IDs. Do not emit offsets, final statuses, or scores.
 
 When the client is vague or leaves a stated decision underspecified, explain what is unclear in ambiguity. Otherwise use null. For a possible contradiction, explain the conflict in potential_conflict and cite distinct quotes for both sides. Do not assume a later statement resolves earlier text unless it explicitly clarifies or replaces the earlier decision. Otherwise use null for potential_conflict.
+
+When clarification_links are present, use each linked requirement_id to identify the decision the answer addresses. Treat links as context only. Cite the source record containing the exact words as evidence. A concrete linked answer can fill an unspecified detail without contradicting an earlier vague request.

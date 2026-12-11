@@ -12,12 +12,23 @@ from ..engine.input_processor import prepare_original
 from ..schemas.analysis import MAX_BODY_BYTES, Analysis
 from ..schemas.requests import AnalyzeRequest, RefineRequest
 from ..services.analysis_service import build_analysis
-from ..services.llm_provider import LLMProvider, ProviderError, ProviderRateLimited, ProviderTimeout
+from ..services.llm_provider import (
+    InvalidProviderOutput, LLMProvider, ProviderError, ProviderPayloadTooLarge, ProviderRateLimited,
+    ProviderTimeout,
+)
 from ..services.refinement_service import refine_analysis
 from ..services.snapshot_integrity import SnapshotIntegrityError, SnapshotSigner
 from .errors import ANALYSIS_ERRORS, error_response
 
 logger = logging.getLogger(__name__)
+
+PROVIDER_FAILURES = {
+    ProviderRateLimited: (429, None),
+    ProviderTimeout: (504, None),
+    InvalidProviderOutput: (502, ("provider_invalid_output", "The analysis provider returned an invalid result.")),
+    ProviderPayloadTooLarge: (502, ("provider_payload_too_large", "The analysis provider could not process the request size.")),
+}
+SAFE_PROVIDER_STAGES = {"transport", "envelope", "output_limit", "schema", "evidence", "conflict"}
 
 
 class LimitedBodyRoute(APIRoute):
@@ -43,12 +54,15 @@ class LimitedBodyRoute(APIRoute):
                 raise
             except SnapshotIntegrityError:
                 return error_response(400)
-            except ProviderRateLimited:
-                return error_response(429)
-            except ProviderTimeout:
-                return error_response(504)
-            except ProviderError:
-                return error_response(502)
+            except ProviderError as exc:
+                status, detail = PROVIDER_FAILURES.get(type(exc), (502, None))
+                logger.warning(
+                    "Provider failure operation=%s kind=%s stage=%s upstream_status=%s",
+                    self.name, type(exc).__name__,
+                    exc.stage if exc.stage in SAFE_PROVIDER_STAGES else "unspecified",
+                    exc.upstream_status if type(exc.upstream_status) is int else None,
+                )
+                return error_response(status, detail=detail)
             except Exception:
                 logger.error("An unexpected API request failure occurred.")
                 return error_response(500)

@@ -6,7 +6,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from ..config.settings import Settings
-from ..schemas.analysis import Source, SourceKind
+from ..schemas.analysis import Clarification, Source, SourceKind
 from ..schemas.extraction import ExtractionResult
 from ..services.llm_provider import (
     InvalidProviderOutput,
@@ -24,7 +24,8 @@ REPAIR_INSTRUCTION = (
 
 
 async def extract_requirements(
-    sources: Sequence[Source], *, settings: Settings, provider: LLMProvider | None = None
+    sources: Sequence[Source], *, settings: Settings, provider: LLMProvider | None = None,
+    clarifications: Sequence[Clarification] = (),
 ) -> ExtractionResult:
     """Extract provisional candidates within one deadline shared by both attempts."""
     source_texts = {source.source_id: source.text for source in sources}
@@ -36,7 +37,13 @@ async def extract_requirements(
     if provider is None:
         provider = create_provider(settings)
     instructions = PROMPT_FILE.read_text(encoding="utf-8")
-    source_data = json.dumps({"sources": [source.model_dump(mode="json") for source in sources]})
+    payload = {"sources": [source.model_dump(mode="json") for source in sources]}
+    if clarifications:
+        payload["clarification_links"] = [
+            {"source_id": item.source_id, "requirement_id": item.requirement_id}
+            for item in clarifications
+        ]
+    source_data = json.dumps(payload)
     schema = ExtractionResult.model_json_schema()
     loop = asyncio.get_running_loop()
     deadline = loop.time() + settings.llm_timeout_seconds
@@ -69,15 +76,15 @@ def parse_candidates(raw: str, source_texts: dict[str, str]) -> ExtractionResult
     try:
         result = ExtractionResult.model_validate_json(raw)
     except ValidationError:
-        raise InvalidProviderOutput("The extraction response did not match its schema.") from None
+        raise InvalidProviderOutput("The extraction response did not match its schema.", stage="schema") from None
 
     for candidate in result.candidates:
         if not candidate.evidence or any(
             item.source_id not in source_texts or item.quote not in source_texts[item.source_id]
             for item in candidate.evidence
         ):
-            raise InvalidProviderOutput("A candidate was missing a verbatim quote from its declared source.")
+            raise InvalidProviderOutput("A candidate was missing a verbatim quote from its declared source.", stage="evidence")
         quotes = {(item.source_id, item.quote) for item in candidate.evidence}
         if candidate.potential_conflict is not None and len(quotes) < 2:
-            raise InvalidProviderOutput("A potential conflict needs evidence for both statements.")
+            raise InvalidProviderOutput("A potential conflict needs evidence for both statements.", stage="conflict")
     return result

@@ -162,7 +162,9 @@ The Phase 6 analysis service assembles and validates the complete output snapsho
 
 Analysis starts at revision 1 with a unique `analysis_id`. To refine, send `{previous, answers, edits}` with at least one answer or edit. Pass the entire previous HTTP response body, including its `snapshot_token`, as `previous`. Each answer contains `requirement_id`, `answer`, and an optional `question_id`. Each edit contains `requirement_id` and either `proposed_text` or `review_status`, or both. The server authenticates the previous snapshot, retains source history, preserves `analysis_id` and increments the revision. It rebuilds questions, readiness, the brief, and the checklist. Edit-only requests use the authenticated server decisions and evidence without contacting the LLM.
 
-By default, signatures use a process-local random key. Set a shared `SNAPSHOT_SIGNING_KEY` of at least 32 characters in the backend environment for snapshots to survive restarts or work across instances. Server signing protects snapshot integrity. The stateless API can accept older authentic snapshots within the same signing session.
+By default, signatures use a process-local random key. Set a shared `SNAPSHOT_SIGNING_KEY` of at least 32 characters in the backend environment for snapshots to survive restarts or work across instances. Server signing protects snapshot integrity. The stateless API can accept older authentic snapshots within the same signing session. After a failed refinement, keep the last successful snapshot and retry with that same snapshot and answer.
+
+Provider outages and invalid model output both return HTTP 502, with codes `provider_unavailable` and `provider_invalid_output` respectively. An upstream size rejection returns `provider_payload_too_large`. Rate limits and timeouts keep their separate HTTP 429 and 504 responses. Backend warning logs identify the operation, failure class, processing stage, and upstream HTTP status where available. Responses and logs omit provider payloads and credentials.
 
 ## Phase 1 local setup (Windows PowerShell)
 

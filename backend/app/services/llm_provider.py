@@ -9,6 +9,11 @@ from ..config.settings import Settings
 class ProviderError(Exception):
     """Provider failure with a message safe to surface without response data."""
 
+    def __init__(self, message: str, *, upstream_status: int | None = None, stage: str | None = None):
+        super().__init__(message)
+        self.upstream_status = upstream_status
+        self.stage = stage
+
 
 class ProviderConfigurationError(ProviderError):
     pass
@@ -31,6 +36,10 @@ class InvalidProviderOutput(ProviderError):
 
 
 class ProviderRefused(ProviderError):
+    pass
+
+
+class ProviderPayloadTooLarge(ProviderError):
     pass
 
 
@@ -94,7 +103,7 @@ class OpenAIProvider:
                     return content
         except (KeyError, TypeError, ValueError, AttributeError):
             pass
-        raise InvalidProviderOutput("The LLM provider returned an invalid completion envelope.")
+        raise InvalidProviderOutput("The LLM provider returned an invalid completion envelope.", stage="envelope")
 
 
 async def post_completion(
@@ -107,18 +116,21 @@ async def post_completion(
         ) as client:
             response = await client.post(endpoint, headers=headers, json=payload)
     except httpx.TimeoutException:
-        raise ProviderTimeout("The LLM provider timed out.") from None
+        raise ProviderTimeout("The LLM provider timed out.", stage="transport") from None
     except httpx.RequestError:
-        raise ProviderUnavailable("The LLM provider could not be reached.") from None
+        raise ProviderUnavailable("The LLM provider could not be reached.", stage="transport") from None
 
-    if response.status_code == 429:
-        raise ProviderRateLimited("The LLM provider rate limit was reached.")
-    if response.status_code in (401, 403):
-        raise ProviderConfigurationError("The LLM provider rejected its credentials or access.")
+    status = response.status_code
+    if status == 429:
+        raise ProviderRateLimited("The LLM provider rate limit was reached.", upstream_status=status)
+    if status in (408, 504):
+        raise ProviderTimeout("The LLM provider timed out.", upstream_status=status)
+    if status == 413:
+        raise ProviderPayloadTooLarge("The LLM provider rejected the payload size.", upstream_status=status)
+    if status in (401, 403):
+        raise ProviderConfigurationError("The LLM provider rejected access.", upstream_status=status)
     if not response.is_success:
-        raise ProviderUnavailable(
-            f"The LLM provider returned HTTP {response.status_code}."
-        )
+        raise ProviderUnavailable("The LLM provider returned an HTTP error.", upstream_status=status)
     return response
 
 
@@ -183,6 +195,8 @@ class GeminiProvider:
             reason = candidate["finishReason"]
             if reason in cls.refusal_reasons:
                 raise ProviderRefused("Gemini declined the extraction request.")
+            if reason == "MAX_TOKENS":
+                raise InvalidProviderOutput("Gemini stopped before completing the response.", stage="output_limit")
             if reason == "STOP":
                 parts = candidate["content"]["parts"]
                 text = "".join(part["text"] for part in parts if not part.get("thought"))
@@ -190,7 +204,7 @@ class GeminiProvider:
                     return text
         except (KeyError, TypeError, ValueError, AttributeError):
             pass
-        raise InvalidProviderOutput("Gemini returned an invalid completion envelope.")
+        raise InvalidProviderOutput("Gemini returned an invalid completion envelope.", stage="envelope")
 
 
 def create_provider(settings: Settings) -> LLMProvider:

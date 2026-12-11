@@ -1,14 +1,17 @@
 import asyncio
 import json
+import os
+import subprocess
+import sys
 
 import pytest
-from httpx import ASGITransport, AsyncClient
+from httpx import ASGITransport, AsyncClient, MockTransport, ReadTimeout, Response
 
 from app.api.routes import get_provider, get_settings
 from app.config.settings import Settings
 from app.main import app
 from app.schemas.analysis import Analysis, MAX_BODY_BYTES
-from app.services.llm_provider import ProviderRateLimited, ProviderTimeout, ProviderUnavailable
+from app.services.llm_provider import GeminiProvider, ProviderRateLimited, ProviderTimeout, ProviderUnavailable
 
 
 class OfflineProvider:
@@ -274,6 +277,7 @@ def test_invalid_provider_output_is_not_fabricated(offline_provider):
     offline_provider.response = "PRIVATE BAD JSON"
     response = asyncio.run(request_api("POST", "/api/analyze", json={"request_text": "Build a site."}))
     assert response.status_code == 502
+    assert response.json()["error"]["code"] == "provider_invalid_output"
     assert len(offline_provider.calls) == 2
     assert "PRIVATE" not in response.text
 
@@ -324,3 +328,101 @@ def test_explicit_payment_provider_correction_preserves_earlier_sources():
     assert third.clarifications[:-1] == second.clarifications
     assert provider not in third.readiness.blocker_ids
     assert next(item for item in third.requirements if item.id == provider).status == "confirmed"
+
+
+@pytest.mark.parametrize(("upstream", "status", "code", "stage"), [
+    (503, 502, "provider_unavailable", "unspecified"),
+    (429, 429, "rate_limited", "unspecified"),
+    (504, 504, "provider_timeout", "unspecified"),
+    (413, 502, "provider_payload_too_large", "unspecified"),
+    ("transport timeout", 504, "provider_timeout", "transport"),
+    ("invalid evidence", 502, "provider_invalid_output", "evidence"),
+    ("truncated output", 502, "provider_invalid_output", "output_limit"),
+])
+def test_gemini_refine_failure_retry_and_config(monkeypatch, caplog, upstream, status, code, stage):
+    settings = Settings(
+        _env_file=None, llm_provider="gemini", llm_model="gemini-3.5-flash-lite",
+        gemini_api_key="test-key-placeholder", llm_max_attempts=1,
+    )
+    calls = []
+
+    def upstream_response(request):
+        payload = json.loads(request.content)
+        calls.append((request.url, request.headers["x-goog-api-key"], payload))
+        if len(calls) == 2:
+            if isinstance(upstream, int):
+                return Response(upstream, text="PRIVATE UPSTREAM BODY")
+            if upstream == "transport timeout":
+                raise ReadTimeout("PRIVATE TRANSPORT DETAIL", request=request)
+            if upstream == "truncated output":
+                return Response(200, json={"candidates": [{"finishReason": "MAX_TOKENS"}]})
+            source = json.loads(payload["contents"][0]["parts"][0]["text"])["sources"][0]
+            candidates = [{
+                "category": "timeline", "statement": "PRIVATE FABRICATED EVIDENCE", "basis": "explicit",
+                "evidence": [{"source_id": source["source_id"], "quote": "PRIVATE FABRICATED EVIDENCE"}],
+                "ambiguity": None, "potential_conflict": None,
+            }]
+        else:
+            candidates = []
+        return Response(200, json={"candidates": [{
+            "finishReason": "STOP", "content": {"parts": [{"text": json.dumps({"candidates": candidates})}]},
+        }]})
+
+    provider = GeminiProvider(settings, transport=MockTransport(upstream_response))
+    monkeypatch.setitem(app.dependency_overrides, get_settings, lambda: settings)
+    monkeypatch.setitem(app.dependency_overrides, get_provider, lambda: provider)
+    first = analyze("Build a portfolio website. Deliver ASAP. PRIVATE CLIENT TEXT")
+    original = first.model_dump_json()
+    answers = [{"requirement_id": "decision:delivery_deadline", "answer": "Deliver by 2027-01-15."}]
+    failed = refine(first, answers=answers)
+    assert (failed.status_code, failed.json()["error"]["code"]) == (status, code)
+    assert "PRIVATE" not in failed.text and "test-key-placeholder" not in failed.text
+    assert "PRIVATE" not in caplog.text and "test-key-placeholder" not in caplog.text
+    assert f"stage={stage}" in caplog.text and "operation=refine" in caplog.text
+    if isinstance(upstream, int):
+        assert f"upstream_status={upstream}" in caplog.text
+    assert first.model_dump_json() == original and len(calls) == 2
+    recovered = snapshot(refine(first, answers=answers))
+    assert recovered.analysis_id == first.analysis_id and recovered.revision == 2
+    assert recovered.sources[0] == first.sources[0] and len(recovered.clarifications) == 1
+    assert "decision:delivery_deadline" not in recovered.readiness.blocker_ids
+    assert len({(url, key) for url, key, _ in calls}) == 1
+    assert all(payload["generationConfig"] == calls[0][2]["generationConfig"] for _, _, payload in calls)
+    refinement_data = json.loads(calls[2][2]["contents"][0]["parts"][0]["text"])
+    assert refinement_data["clarification_links"] == [{
+        "source_id": refinement_data["sources"][-1]["source_id"],
+        "requirement_id": "decision:delivery_deadline",
+    }]
+
+
+def test_snapshot_signing_survives_process_restart_and_rejects_tampering(analysis_payload):
+    environment = dict(os.environ, SNAPSHOT_SIGNING_KEY="synthetic-test-key-" * 3)
+    script = """
+import sys
+from app.config.settings import Settings
+from app.schemas.analysis import Analysis
+from app.services.snapshot_integrity import SnapshotIntegrityError, SnapshotSigner
+
+signer = SnapshotSigner(Settings(_env_file=None))
+snapshot = Analysis.model_validate_json(sys.stdin.read())
+if sys.argv[1] == "sign":
+    print(signer.sign(snapshot).model_dump_json())
+else:
+    try:
+        signer.verify(snapshot)
+    except SnapshotIntegrityError:
+        sys.exit(13)
+"""
+
+    def process(action, payload):
+        return subprocess.run(
+            [sys.executable, "-X", "utf8", "-B", "-c", script, action],
+            input=payload, encoding="utf-8", env=environment, capture_output=True, timeout=15,
+        )
+
+    signed = process("sign", json.dumps(analysis_payload))
+    assert signed.returncode == 0
+    assert process("verify", signed.stdout).returncode == 0
+    tampered = json.loads(signed.stdout)
+    tampered["brief"] = "Tampered"
+    assert process("verify", json.dumps(tampered)).returncode == 13
