@@ -1,0 +1,664 @@
+{
+  "initial": {
+    "analysis_id": "demo-bookshop",
+    "revision": 1,
+    "sources": [
+      {
+        "source_id": "demo-bookshop-original",
+        "kind": "original",
+        "text": "📚 Build an e-commerce website for a neighborhood bookshop.\r\nCustomers must search the catalog and filter books by genre.\r\nAccept online payments.\r\nMake the storefront look modern.\r\nDeliver ASAP.\r\nThe client will provide copy and photos."
+      }
+    ],
+    "requirements": [
+      {
+        "id": "decision:project_objective",
+        "category": "objective_scope",
+        "requirement": "Project objective",
+        "status": "unclear",
+        "evidence": [
+          {
+            "source_id": "demo-bookshop-original",
+            "quote": "📚 Build an e-commerce website for a neighborhood bookshop.",
+            "start": 0,
+            "end": 58
+          }
+        ],
+        "reason": "The extraction flagged possible ambiguity that needs review. The supplied evidence does not directly establish this statement.",
+        "critical": false,
+        "review_status": "pending",
+        "origin": "extracted"
+      },
+      {
+        "id": "decision:scope",
+        "category": "objective_scope",
+        "requirement": "Scope boundaries",
+        "status": "missing",
+        "evidence": [],
+        "reason": "Define the project objective and boundaries. The available sources do not state this decision.",
+        "critical": true,
+        "review_status": "pending",
+        "origin": "gap"
+      },
+      {
+        "id": "decision:deliverables",
+        "category": "deliverables",
+        "requirement": "Build an e-commerce website for a neighborhood bookshop.",
+        "status": "confirmed",
+        "evidence": [
+          {
+            "source_id": "demo-bookshop-original",
+            "quote": "Build an e-commerce website for a neighborhood bookshop.",
+            "start": 2,
+            "end": 58
+          }
+        ],
+        "reason": "A direct source statement supports this specific requirement.",
+        "critical": false,
+        "review_status": "pending",
+        "origin": "extracted"
+      },
+      {
+        "id": "decision:required_pages",
+        "category": "deliverables",
+        "requirement": "Required pages",
+        "status": "missing",
+        "evidence": [],
+        "reason": "Define the work to hand over. The available sources do not state this decision.",
+        "critical": false,
+        "review_status": "pending",
+        "origin": "gap"
+      },
+      {
+        "id": "decision:core_functionality",
+        "category": "functional_features",
+        "requirement": "Customers must search the catalog and filter books by genre.",
+        "status": "confirmed",
+        "evidence": [
+          {
+            "source_id": "demo-bookshop-original",
+            "quote": "Customers must search the catalog and filter books by genre.",
+            "start": 60,
+            "end": 120
+          }
+        ],
+        "reason": "A direct source statement supports this specific requirement.",
+        "critical": false,
+        "review_status": "pending",
+        "origin": "extracted"
+      },
+      {
+        "id": "decision:payment_functionality",
+        "category": "functional_features",
+        "requirement": "Accept online payments.",
+        "status": "confirmed",
+        "evidence": [
+          {
+            "source_id": "demo-bookshop-original",
+            "quote": "Accept online payments.",
+            "start": 122,
+            "end": 145
+          }
+        ],
+        "reason": "A direct source statement supports this specific requirement.",
+        "critical": false,
+        "review_status": "pending",
+        "origin": "extracted"
+      },
+      {
+        "id": "decision:design_expectations",
+        "category": "design_ux",
+        "requirement": "Make the storefront look modern.",
+        "status": "unclear",
+        "evidence": [
+          {
+            "source_id": "demo-bookshop-original",
+            "quote": "Make the storefront look modern.",
+            "start": 147,
+            "end": 179
+          }
+        ],
+        "reason": "The requirement or its evidence uses vague or tentative wording.",
+        "critical": false,
+        "review_status": "pending",
+        "origin": "extracted"
+      },
+      {
+        "id": "decision:payment_provider",
+        "category": "constraints_integrations",
+        "requirement": "Payment provider",
+        "status": "missing",
+        "evidence": [],
+        "reason": "The project has constraints or integrations to specify. The available sources do not state this decision.",
+        "critical": true,
+        "review_status": "pending",
+        "origin": "gap"
+      },
+      {
+        "id": "decision:delivery_deadline",
+        "category": "timeline",
+        "requirement": "Deliver ASAP.",
+        "status": "unclear",
+        "evidence": [
+          {
+            "source_id": "demo-bookshop-original",
+            "quote": "Deliver ASAP.",
+            "start": 181,
+            "end": 194
+          }
+        ],
+        "reason": "The requirement or its evidence uses vague or tentative wording. A specific deadline is required.",
+        "critical": true,
+        "review_status": "pending",
+        "origin": "extracted"
+      },
+      {
+        "id": "decision:responsibility_owner",
+        "category": "responsibilities_content",
+        "requirement": "Project responsibilities",
+        "status": "missing",
+        "evidence": [],
+        "reason": "Assign responsibility for project inputs and work. The available sources do not state this decision.",
+        "critical": false,
+        "review_status": "pending",
+        "origin": "gap"
+      },
+      {
+        "id": "decision:content_owner",
+        "category": "responsibilities_content",
+        "requirement": "The client will provide copy and photos.",
+        "status": "confirmed",
+        "evidence": [
+          {
+            "source_id": "demo-bookshop-original",
+            "quote": "The client will provide copy and photos.",
+            "start": 196,
+            "end": 236
+          }
+        ],
+        "reason": "A direct source statement supports this specific requirement.",
+        "critical": false,
+        "review_status": "pending",
+        "origin": "extracted"
+      },
+      {
+        "id": "decision:acceptance_criteria",
+        "category": "acceptance_criteria",
+        "requirement": "Acceptance criteria",
+        "status": "missing",
+        "evidence": [],
+        "reason": "Define how completion will be accepted. The available sources do not state this decision.",
+        "critical": true,
+        "review_status": "pending",
+        "origin": "gap"
+      }
+    ],
+    "questions": [
+      {
+        "id": "question:decision:scope",
+        "requirement_id": "decision:scope",
+        "text": "What is in scope for the first release, and what should be excluded?",
+        "priority": "critical"
+      },
+      {
+        "id": "question:decision:payment_provider",
+        "requirement_id": "decision:payment_provider",
+        "text": "Which payment provider should the checkout use?",
+        "priority": "critical"
+      },
+      {
+        "id": "question:decision:delivery_deadline",
+        "requirement_id": "decision:delivery_deadline",
+        "text": "What is the required delivery date?",
+        "priority": "critical"
+      },
+      {
+        "id": "question:decision:acceptance_criteria",
+        "requirement_id": "decision:acceptance_criteria",
+        "text": "What checks or outcomes should determine acceptance?",
+        "priority": "critical"
+      },
+      {
+        "id": "question:decision:project_objective",
+        "requirement_id": "decision:project_objective",
+        "text": "What outcome should this project achieve?",
+        "priority": "normal"
+      },
+      {
+        "id": "question:decision:required_pages",
+        "requirement_id": "decision:required_pages",
+        "text": "Which pages should the website include?",
+        "priority": "normal"
+      },
+      {
+        "id": "question:decision:design_expectations",
+        "requirement_id": "decision:design_expectations",
+        "text": "What design reference, style, or accessibility target should the interface follow?",
+        "priority": "normal"
+      },
+      {
+        "id": "question:decision:responsibility_owner",
+        "requirement_id": "decision:responsibility_owner",
+        "text": "Who will provide project inputs and approve the deliverables?",
+        "priority": "normal"
+      }
+    ],
+    "readiness": {
+      "resolved_categories": 1,
+      "total_applicable_categories": 8,
+      "score": 13,
+      "categories": [
+        {
+          "category": "objective_scope",
+          "applicable": true,
+          "resolved": false,
+          "reason": "Define the project objective and boundaries. Awaiting confirmation: Project objective, Scope boundaries."
+        },
+        {
+          "category": "deliverables",
+          "applicable": true,
+          "resolved": false,
+          "reason": "Define the work to hand over. Awaiting confirmation: Required pages."
+        },
+        {
+          "category": "functional_features",
+          "applicable": true,
+          "resolved": true,
+          "reason": "Define what the deliverable needs to do. All required decisions are confirmed."
+        },
+        {
+          "category": "design_ux",
+          "applicable": true,
+          "resolved": false,
+          "reason": "The project has a user interface. Awaiting confirmation: Design expectations."
+        },
+        {
+          "category": "constraints_integrations",
+          "applicable": true,
+          "resolved": false,
+          "reason": "The project has constraints or integrations to specify. Awaiting confirmation: Payment provider."
+        },
+        {
+          "category": "timeline",
+          "applicable": true,
+          "resolved": false,
+          "reason": "Define when delivery is due. Awaiting confirmation: Delivery deadline."
+        },
+        {
+          "category": "budget",
+          "applicable": false,
+          "resolved": false,
+          "reason": "Budget was not identified as relevant."
+        },
+        {
+          "category": "responsibilities_content",
+          "applicable": true,
+          "resolved": false,
+          "reason": "Assign responsibility for project inputs and work. Awaiting confirmation: Project responsibilities."
+        },
+        {
+          "category": "acceptance_criteria",
+          "applicable": true,
+          "resolved": false,
+          "reason": "Define how completion will be accepted. Awaiting confirmation: Acceptance criteria."
+        }
+      ],
+      "blocker_ids": [
+        "decision:scope",
+        "decision:payment_provider",
+        "decision:delivery_deadline",
+        "decision:acceptance_criteria"
+      ]
+    },
+    "brief": "# Project brief\n\n## Project overview\n\nThe project objective is pending confirmation.\n\n## Objectives and scope\n\nNo confirmed decisions recorded for this section.\n\n## Confirmed functional requirements\n\n- Customers must search the catalog and filter books by genre. (` decision:core_functionality `)\n- Accept online payments. (` decision:payment_functionality `)\n\n## Design and technical requirements\n\nNo confirmed decisions recorded for this section.\n\n## Timeline\n\nNo confirmed decisions recorded for this section.\n\n## Deliverables\n\n- Build an e-commerce website for a neighborhood bookshop. (` decision:deliverables `)\n\n## Responsibilities and content\n\n- The client will provide copy and photos. (` decision:content_owner `)\n\n## Acceptance criteria\n\nNo confirmed decisions recorded for this section.\n\n## Unresolved decisions\n\n- **Unclear**: Make the storefront look modern. (` decision:design_expectations `). The requirement or its evidence uses vague or tentative wording.\n- **Unclear**: Project objective (` decision:project_objective `). The extraction flagged possible ambiguity that needs review. The supplied evidence does not directly establish this statement.\n- **Missing**: Required pages (` decision:required_pages `). Define the work to hand over. The available sources do not state this decision.\n- **Missing**: Project responsibilities (` decision:responsibility_owner `). Assign responsibility for project inputs and work. The available sources do not state this decision.\n\n## Critical blockers\n\n- **Missing**: Scope boundaries (` decision:scope `). Define the project objective and boundaries. The available sources do not state this decision.\n- **Missing**: Payment provider (` decision:payment_provider `). The project has constraints or integrations to specify. The available sources do not state this decision.\n- **Unclear**: Deliver ASAP. (` decision:delivery_deadline `). The requirement or its evidence uses vague or tentative wording. A specific deadline is required.\n- **Missing**: Acceptance criteria (` decision:acceptance_criteria `). Define how completion will be accepted. The available sources do not state this decision.\n\n## Clarification questions\n\n- What is in scope for the first release, and what should be excluded? (` decision:scope `)\n- Which payment provider should the checkout use? (` decision:payment_provider `)\n- What is the required delivery date? (` decision:delivery_deadline `)\n- What checks or outcomes should determine acceptance? (` decision:acceptance_criteria `)\n- What outcome should this project achieve? (` decision:project_objective `)\n- Which pages should the website include? (` decision:required_pages `)\n- What design reference, style, or accessibility target should the interface follow? (` decision:design_expectations `)\n- Who will provide project inputs and approve the deliverables? (` decision:responsibility_owner `)\n",
+    "checklist": [
+      {
+        "requirement_id": "decision:deliverables",
+        "text": "Confirmed: Build an e-commerce website for a neighborhood bookshop."
+      },
+      {
+        "requirement_id": "decision:required_pages",
+        "text": "Pending (missing): Required pages"
+      }
+    ],
+    "warnings": [
+      "Readiness measures category completion and is a planning heuristic."
+    ],
+    "snapshot_token": null,
+    "clarifications": []
+  },
+  "refined": {
+    "analysis_id": "demo-bookshop",
+    "revision": 2,
+    "sources": [
+      {
+        "source_id": "demo-bookshop-original",
+        "kind": "original",
+        "text": "📚 Build an e-commerce website for a neighborhood bookshop.\r\nCustomers must search the catalog and filter books by genre.\r\nAccept online payments.\r\nMake the storefront look modern.\r\nDeliver ASAP.\r\nThe client will provide copy and photos."
+      },
+      {
+        "source_id": "8da8e04f-897b-478f-a32f-8bde84f650b9",
+        "kind": "clarification",
+        "text": "Deliver by 2027-01-15."
+      }
+    ],
+    "requirements": [
+      {
+        "id": "decision:project_objective",
+        "category": "objective_scope",
+        "requirement": "Project objective",
+        "status": "unclear",
+        "evidence": [
+          {
+            "source_id": "demo-bookshop-original",
+            "quote": "📚 Build an e-commerce website for a neighborhood bookshop.",
+            "start": 0,
+            "end": 58
+          }
+        ],
+        "reason": "The extraction flagged possible ambiguity that needs review. The supplied evidence does not directly establish this statement.",
+        "critical": false,
+        "review_status": "pending",
+        "origin": "extracted"
+      },
+      {
+        "id": "decision:scope",
+        "category": "objective_scope",
+        "requirement": "Scope boundaries",
+        "status": "missing",
+        "evidence": [],
+        "reason": "Define the project objective and boundaries. The available sources do not state this decision.",
+        "critical": true,
+        "review_status": "pending",
+        "origin": "gap"
+      },
+      {
+        "id": "decision:deliverables",
+        "category": "deliverables",
+        "requirement": "Build an e-commerce website for a neighborhood bookshop.",
+        "status": "confirmed",
+        "evidence": [
+          {
+            "source_id": "demo-bookshop-original",
+            "quote": "Build an e-commerce website for a neighborhood bookshop.",
+            "start": 2,
+            "end": 58
+          }
+        ],
+        "reason": "A direct source statement supports this specific requirement.",
+        "critical": false,
+        "review_status": "pending",
+        "origin": "extracted"
+      },
+      {
+        "id": "decision:required_pages",
+        "category": "deliverables",
+        "requirement": "Required pages",
+        "status": "missing",
+        "evidence": [],
+        "reason": "Define the work to hand over. The available sources do not state this decision.",
+        "critical": false,
+        "review_status": "pending",
+        "origin": "gap"
+      },
+      {
+        "id": "decision:core_functionality",
+        "category": "functional_features",
+        "requirement": "Customers must search the catalog and filter books by genre.",
+        "status": "confirmed",
+        "evidence": [
+          {
+            "source_id": "demo-bookshop-original",
+            "quote": "Customers must search the catalog and filter books by genre.",
+            "start": 60,
+            "end": 120
+          }
+        ],
+        "reason": "A direct source statement supports this specific requirement.",
+        "critical": false,
+        "review_status": "pending",
+        "origin": "extracted"
+      },
+      {
+        "id": "decision:payment_functionality",
+        "category": "functional_features",
+        "requirement": "Accept online payments.",
+        "status": "confirmed",
+        "evidence": [
+          {
+            "source_id": "demo-bookshop-original",
+            "quote": "Accept online payments.",
+            "start": 122,
+            "end": 145
+          }
+        ],
+        "reason": "A direct source statement supports this specific requirement.",
+        "critical": false,
+        "review_status": "pending",
+        "origin": "extracted"
+      },
+      {
+        "id": "decision:design_expectations",
+        "category": "design_ux",
+        "requirement": "Make the storefront look modern.",
+        "status": "unclear",
+        "evidence": [
+          {
+            "source_id": "demo-bookshop-original",
+            "quote": "Make the storefront look modern.",
+            "start": 147,
+            "end": 179
+          }
+        ],
+        "reason": "The requirement or its evidence uses vague or tentative wording.",
+        "critical": false,
+        "review_status": "pending",
+        "origin": "extracted"
+      },
+      {
+        "id": "decision:payment_provider",
+        "category": "constraints_integrations",
+        "requirement": "Payment provider",
+        "status": "missing",
+        "evidence": [],
+        "reason": "The project has constraints or integrations to specify. The available sources do not state this decision.",
+        "critical": true,
+        "review_status": "pending",
+        "origin": "gap"
+      },
+      {
+        "id": "decision:delivery_deadline",
+        "category": "timeline",
+        "requirement": "Deliver by 2027-01-15.",
+        "status": "confirmed",
+        "evidence": [
+          {
+            "source_id": "8da8e04f-897b-478f-a32f-8bde84f650b9",
+            "quote": "Deliver by 2027-01-15.",
+            "start": 0,
+            "end": 22
+          }
+        ],
+        "reason": "A direct source statement supports this specific requirement.",
+        "critical": true,
+        "review_status": "pending",
+        "origin": "extracted"
+      },
+      {
+        "id": "decision:responsibility_owner",
+        "category": "responsibilities_content",
+        "requirement": "Project responsibilities",
+        "status": "missing",
+        "evidence": [],
+        "reason": "Assign responsibility for project inputs and work. The available sources do not state this decision.",
+        "critical": false,
+        "review_status": "pending",
+        "origin": "gap"
+      },
+      {
+        "id": "decision:content_owner",
+        "category": "responsibilities_content",
+        "requirement": "The client will provide copy and photos.",
+        "status": "confirmed",
+        "evidence": [
+          {
+            "source_id": "demo-bookshop-original",
+            "quote": "The client will provide copy and photos.",
+            "start": 196,
+            "end": 236
+          }
+        ],
+        "reason": "A direct source statement supports this specific requirement.",
+        "critical": false,
+        "review_status": "pending",
+        "origin": "extracted"
+      },
+      {
+        "id": "decision:acceptance_criteria",
+        "category": "acceptance_criteria",
+        "requirement": "Acceptance criteria",
+        "status": "missing",
+        "evidence": [],
+        "reason": "Define how completion will be accepted. The available sources do not state this decision.",
+        "critical": true,
+        "review_status": "pending",
+        "origin": "gap"
+      }
+    ],
+    "questions": [
+      {
+        "id": "question:decision:scope",
+        "requirement_id": "decision:scope",
+        "text": "What is in scope for the first release, and what should be excluded?",
+        "priority": "critical"
+      },
+      {
+        "id": "question:decision:payment_provider",
+        "requirement_id": "decision:payment_provider",
+        "text": "Which payment provider should the checkout use?",
+        "priority": "critical"
+      },
+      {
+        "id": "question:decision:acceptance_criteria",
+        "requirement_id": "decision:acceptance_criteria",
+        "text": "What checks or outcomes should determine acceptance?",
+        "priority": "critical"
+      },
+      {
+        "id": "question:decision:project_objective",
+        "requirement_id": "decision:project_objective",
+        "text": "What outcome should this project achieve?",
+        "priority": "normal"
+      },
+      {
+        "id": "question:decision:required_pages",
+        "requirement_id": "decision:required_pages",
+        "text": "Which pages should the website include?",
+        "priority": "normal"
+      },
+      {
+        "id": "question:decision:design_expectations",
+        "requirement_id": "decision:design_expectations",
+        "text": "What design reference, style, or accessibility target should the interface follow?",
+        "priority": "normal"
+      },
+      {
+        "id": "question:decision:responsibility_owner",
+        "requirement_id": "decision:responsibility_owner",
+        "text": "Who will provide project inputs and approve the deliverables?",
+        "priority": "normal"
+      }
+    ],
+    "readiness": {
+      "resolved_categories": 2,
+      "total_applicable_categories": 8,
+      "score": 25,
+      "categories": [
+        {
+          "category": "objective_scope",
+          "applicable": true,
+          "resolved": false,
+          "reason": "Define the project objective and boundaries. Awaiting confirmation: Project objective, Scope boundaries."
+        },
+        {
+          "category": "deliverables",
+          "applicable": true,
+          "resolved": false,
+          "reason": "Define the work to hand over. Awaiting confirmation: Required pages."
+        },
+        {
+          "category": "functional_features",
+          "applicable": true,
+          "resolved": true,
+          "reason": "Define what the deliverable needs to do. All required decisions are confirmed."
+        },
+        {
+          "category": "design_ux",
+          "applicable": true,
+          "resolved": false,
+          "reason": "The project has a user interface. Awaiting confirmation: Design expectations."
+        },
+        {
+          "category": "constraints_integrations",
+          "applicable": true,
+          "resolved": false,
+          "reason": "The project has constraints or integrations to specify. Awaiting confirmation: Payment provider."
+        },
+        {
+          "category": "timeline",
+          "applicable": true,
+          "resolved": true,
+          "reason": "Define when delivery is due. All required decisions are confirmed."
+        },
+        {
+          "category": "budget",
+          "applicable": false,
+          "resolved": false,
+          "reason": "Budget was not identified as relevant."
+        },
+        {
+          "category": "responsibilities_content",
+          "applicable": true,
+          "resolved": false,
+          "reason": "Assign responsibility for project inputs and work. Awaiting confirmation: Project responsibilities."
+        },
+        {
+          "category": "acceptance_criteria",
+          "applicable": true,
+          "resolved": false,
+          "reason": "Define how completion will be accepted. Awaiting confirmation: Acceptance criteria."
+        }
+      ],
+      "blocker_ids": [
+        "decision:scope",
+        "decision:payment_provider",
+        "decision:acceptance_criteria"
+      ]
+    },
+    "brief": "# Project brief\n\n## Project overview\n\nThe project objective is pending confirmation.\n\n## Objectives and scope\n\nNo confirmed decisions recorded for this section.\n\n## Confirmed functional requirements\n\n- Customers must search the catalog and filter books by genre. (` decision:core_functionality `)\n- Accept online payments. (` decision:payment_functionality `)\n\n## Design and technical requirements\n\nNo confirmed decisions recorded for this section.\n\n## Timeline\n\n- Deliver by 2027-01-15. (` decision:delivery_deadline `)\n\n## Deliverables\n\n- Build an e-commerce website for a neighborhood bookshop. (` decision:deliverables `)\n\n## Responsibilities and content\n\n- The client will provide copy and photos. (` decision:content_owner `)\n\n## Acceptance criteria\n\nNo confirmed decisions recorded for this section.\n\n## Unresolved decisions\n\n- **Unclear**: Make the storefront look modern. (` decision:design_expectations `). The requirement or its evidence uses vague or tentative wording.\n- **Unclear**: Project objective (` decision:project_objective `). The extraction flagged possible ambiguity that needs review. The supplied evidence does not directly establish this statement.\n- **Missing**: Required pages (` decision:required_pages `). Define the work to hand over. The available sources do not state this decision.\n- **Missing**: Project responsibilities (` decision:responsibility_owner `). Assign responsibility for project inputs and work. The available sources do not state this decision.\n\n## Critical blockers\n\n- **Missing**: Scope boundaries (` decision:scope `). Define the project objective and boundaries. The available sources do not state this decision.\n- **Missing**: Payment provider (` decision:payment_provider `). The project has constraints or integrations to specify. The available sources do not state this decision.\n- **Missing**: Acceptance criteria (` decision:acceptance_criteria `). Define how completion will be accepted. The available sources do not state this decision.\n\n## Clarification questions\n\n- What is in scope for the first release, and what should be excluded? (` decision:scope `)\n- Which payment provider should the checkout use? (` decision:payment_provider `)\n- What checks or outcomes should determine acceptance? (` decision:acceptance_criteria `)\n- What outcome should this project achieve? (` decision:project_objective `)\n- Which pages should the website include? (` decision:required_pages `)\n- What design reference, style, or accessibility target should the interface follow? (` decision:design_expectations `)\n- Who will provide project inputs and approve the deliverables? (` decision:responsibility_owner `)\n",
+    "checklist": [
+      {
+        "requirement_id": "decision:deliverables",
+        "text": "Confirmed: Build an e-commerce website for a neighborhood bookshop."
+      },
+      {
+        "requirement_id": "decision:required_pages",
+        "text": "Pending (missing): Required pages"
+      }
+    ],
+    "warnings": [
+      "Readiness measures category completion and is a planning heuristic."
+    ],
+    "snapshot_token": null,
+    "clarifications": [
+      {
+        "requirement_id": "decision:delivery_deadline",
+        "question_id": "question:decision:delivery_deadline",
+        "answer": "Deliver by 2027-01-15.",
+        "id": "answer:8da8e04f-897b-478f-a32f-8bde84f650b9",
+        "source_id": "8da8e04f-897b-478f-a32f-8bde84f650b9"
+      }
+    ]
+  },
+  "answer": "Deliver by 2027-01-15.",
+  "questionId": "question:decision:delivery_deadline"
+}
