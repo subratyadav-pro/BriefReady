@@ -200,7 +200,7 @@ def test_analysis_and_refinement_preserve_provenance_and_regenerate_outputs(offl
     assert edited.status == "unclear" and edited.origin == "user" and edited.review_status == "edited"
     assert edited.evidence == deliverables.evidence
     assert any(item.text == "Pending (unclear): Include a shopping cart." for item in second.checklist)
-    assert len(offline_provider.calls) == 3
+    assert len(offline_provider.calls) == 2
 
 
 def test_conflicting_answers_then_explicit_correction_recalculate_readiness():
@@ -335,6 +335,7 @@ def test_explicit_payment_provider_correction_preserves_earlier_sources():
     (429, 429, "rate_limited", "unspecified"),
     (504, 504, "provider_timeout", "unspecified"),
     (413, 502, "provider_payload_too_large", "unspecified"),
+    (400, 502, "provider_request_rejected", "unspecified"),
     ("transport timeout", 504, "provider_timeout", "transport"),
     ("invalid evidence", 502, "provider_invalid_output", "evidence"),
     ("truncated output", 502, "provider_invalid_output", "output_limit"),
@@ -351,7 +352,7 @@ def test_gemini_refine_failure_retry_and_config(monkeypatch, caplog, upstream, s
         calls.append((request.url, request.headers["x-goog-api-key"], payload))
         if len(calls) == 2:
             if isinstance(upstream, int):
-                return Response(upstream, text="PRIVATE UPSTREAM BODY")
+                return Response(upstream, text="PRIVATE UPSTREAM BODY", headers={"Retry-After": "31"})
             if upstream == "transport timeout":
                 raise ReadTimeout("PRIVATE TRANSPORT DETAIL", request=request)
             if upstream == "truncated output":
@@ -360,6 +361,14 @@ def test_gemini_refine_failure_retry_and_config(monkeypatch, caplog, upstream, s
             candidates = [{
                 "category": "timeline", "statement": "PRIVATE FABRICATED EVIDENCE", "basis": "explicit",
                 "evidence": [{"source_id": source["source_id"], "quote": "PRIVATE FABRICATED EVIDENCE"}],
+                "ambiguity": None, "potential_conflict": None,
+            }]
+        elif len(calls) == 3:
+            source = json.loads(payload["contents"][0]["parts"][0]["text"])["sources"][-1]
+            quote = "Deliver by 2027-01-15."
+            candidates = [{
+                "category": "timeline", "statement": quote, "basis": "explicit",
+                "evidence": [{"source_id": source["source_id"], "quote": quote}],
                 "ambiguity": None, "potential_conflict": None,
             }]
         else:
@@ -373,9 +382,11 @@ def test_gemini_refine_failure_retry_and_config(monkeypatch, caplog, upstream, s
     monkeypatch.setitem(app.dependency_overrides, get_provider, lambda: provider)
     first = analyze("Build a portfolio website. Deliver ASAP. PRIVATE CLIENT TEXT")
     original = first.model_dump_json()
-    answers = [{"requirement_id": "decision:delivery_deadline", "answer": "Deliver by 2027-01-15."}]
+    answers = [{"requirement_id": "decision:delivery_deadline",
+                "answer": "Deliver by 2027-01-15. Keep the scope unchanged."}]
     failed = refine(first, answers=answers)
     assert (failed.status_code, failed.json()["error"]["code"]) == (status, code)
+    assert failed.headers.get("Retry-After") == ("31" if upstream in (429, 503) else None)
     assert "PRIVATE" not in failed.text and "test-key-placeholder" not in failed.text
     assert "PRIVATE" not in caplog.text and "test-key-placeholder" not in caplog.text
     assert f"stage={stage}" in caplog.text and "operation=refine" in caplog.text
@@ -393,6 +404,22 @@ def test_gemini_refine_failure_retry_and_config(monkeypatch, caplog, upstream, s
         "source_id": refinement_data["sources"][-1]["source_id"],
         "requirement_id": "decision:delivery_deadline",
     }]
+
+
+@pytest.mark.parametrize(("text", "key", "answer"), [
+    ("Build a portfolio website. Deliver ASAP.", "delivery_deadline", "2027-01-15"),
+    ("Build a portfolio website. Budget TBD.", "budget", "USD 5,000"),
+])
+def test_narrow_linked_answer_works_without_provider_credentials(monkeypatch, offline_provider, text, key, answer):
+    first = analyze(text)
+    monkeypatch.setitem(app.dependency_overrides, get_provider, lambda: None)
+    identifier = f"decision:{key}"
+    second = snapshot(refine(first, answers=[{"requirement_id": identifier, "answer": answer}]))
+    updated = next(item for item in second.requirements if item.id == identifier)
+    assert updated.status == "confirmed"
+    assert updated.evidence[0].quote == answer
+    assert second.sources[0] == first.sources[0]
+    assert len(offline_provider.calls) == 1
 
 
 def test_snapshot_signing_survives_process_restart_and_rejects_tampering(analysis_payload):

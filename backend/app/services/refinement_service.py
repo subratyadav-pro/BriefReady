@@ -2,12 +2,13 @@
 
 from collections import defaultdict
 from collections.abc import Sequence
+import re
 
 from ..config.categories import Category, category_rules
 from ..config.decision_rules import DECISIONS
 from ..config.settings import Settings
 from ..engine.ambiguity_detector import (
-    ANSWER_RECONCILIATION_REASON, NEGATION, SUPERSEDES, budget_values, deadline_values,
+    ANSWER_RECONCILIATION_REASON, CALENDAR_DATE, MONEY, SUPERSEDES, deadline_values,
 )
 from ..engine.clarification_history import ClarificationHistory
 from ..engine.evidence_validator import index_sources, validate_evidence
@@ -18,6 +19,19 @@ from ..schemas.extraction import CandidateBasis, CandidateQuote, RequirementCand
 from ..schemas.requests import RefineRequest, RequirementEdit
 from .analysis_service import assemble_analysis, build_decisions
 from .llm_provider import LLMProvider
+
+
+def _is_direct_value(answer: Clarification) -> bool:
+    """Use rules only when the entire linked answer supplies one unqualified value."""
+    text = re.sub(r"^correction:\s*", "", answer.answer.strip(), flags=re.IGNORECASE)
+    text = text.removesuffix(".").strip()
+    if answer.requirement_id == f"{SLOT_PREFIX}delivery_deadline":
+        value = re.sub(r"^(?:deliver (?:by|on)|(?:the )?(?:delivery )?deadline is)\s+", "", text, flags=re.IGNORECASE)
+        return bool(CALENDAR_DATE.fullmatch(value)) and any(year for year, _, _ in deadline_values(value))
+    if answer.requirement_id == f"{SLOT_PREFIX}budget":
+        value = re.sub(r"^(?:(?:the )?(?:project )?budget is|budget:)\s*", "", text, flags=re.IGNORECASE)
+        return bool(MONEY.fullmatch(value))
+    return False
 
 
 def _citations(requirement: Requirement) -> list[CandidateQuote]:
@@ -83,18 +97,18 @@ def _structured_answer(
     item: Requirement, history: ClarificationHistory, answers: Sequence[Clarification],
 ) -> Requirement | None:
     """Use the latest direct date/budget answer while retaining all answers as conflict context."""
-    parser = {Category.TIMELINE: deadline_values, Category.BUDGET: budget_values}.get(item.category)
-    if parser is None or len(parser(answers[-1].answer)) != 1:
-        return None
     answer = answers[-1]
+    if not _is_direct_value(answer):
+        return None
     selected = _reclassify(
         item, answer.answer.strip(), history,
         [CandidateQuote(source_id=answer.source_id, quote=answer.answer)],
     )
-    if selected.status == RequirementStatus.CONFIRMED and NEGATION.search(answer.answer):
+    if selected.reason == DIRECT_SUPPORT_REASON:
+        # A bare ISO date is one token but is sufficient when tied to the deadline.
         selected = selected.model_copy(update={
-            "status": RequirementStatus.UNCLEAR,
-            "reason": "The answer rules out a value without confirming the replacement.",
+            "status": RequirementStatus.CONFIRMED,
+            "reason": "The linked answer directly specifies this decision.",
         })
     if selected.status == RequirementStatus.UNCLEAR:
         citations = [*_citations(item), *_citations(selected)]
@@ -107,6 +121,8 @@ def _structured_answer(
 def _explicit_correction(
     item: Requirement, history: ClarificationHistory, latest: Clarification,
 ) -> Requirement | None:
+    if item.category in (Category.TIMELINE, Category.BUDGET):
+        return None
     key = item.id.removeprefix(SLOT_PREFIX) if item.id.startswith(SLOT_PREFIX) else ""
     rule = DECISIONS.get(key)
     if rule is None or not (SUPERSEDES.search(latest.answer) and rule.cue.search(latest.answer)):
@@ -220,10 +236,15 @@ async def refine_analysis(
     history = ClarificationHistory(tuple(previous.sources), tuple(previous.clarifications))
     if request.answers:
         history = history.record(request.answers, requirements=previous.requirements, questions=previous.questions)
-        recomputed = await build_decisions(history, settings=settings, provider=provider)
+        new_answers = history.answers[len(previous.clarifications):]
+        if all(_is_direct_value(answer) for answer in new_answers):
+            recomputed = DecisionAnalysis(
+                tuple(previous.requirements), category_rules(infer_project_context(history.sources)),
+            )
+        else:
+            recomputed = await build_decisions(history, settings=settings, provider=provider)
         requirements = _reconcile(
-            previous.requirements, recomputed.requirements,
-            history, history.answers[len(previous.clarifications):],
+            previous.requirements, recomputed.requirements, history, new_answers,
         )
         categories = recomputed.categories
     else:

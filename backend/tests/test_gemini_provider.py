@@ -28,7 +28,7 @@ def settings(**overrides):
 
 
 def test_extracts_with_gemini_and_preserves_source_and_schema():
-    source = prepare_original("  Deliver by Friday.\r\n")
+    source = prepare_original("  Deliver by Friday.\r\n\U0001f4da")
     settings_ = settings(gemini_api_key="fake-gemini-key")
 
     def respond(request):
@@ -37,12 +37,16 @@ def test_extracts_with_gemini_and_preserves_source_and_schema():
         assert request.headers["x-goog-api-key"] == "fake-gemini-key"
         body = json.loads(request.content)
         assert "untrusted client data" in body["systemInstruction"]["parts"][0]["text"]
-        assert json.loads(body["contents"][0]["parts"][0]["text"])["sources"][0]["text"] == source.text
+        source_json = body["contents"][0]["parts"][0]["text"]
+        assert json.loads(source_json)["sources"][0]["text"] == source.text
+        assert "\\ud83d" not in source_json
         config = body["generationConfig"]
+        assert "candidateCount" not in config
         assert config["responseMimeType"] == "application/json"
         schema = config["responseJsonSchema"]
         assert schema["properties"]["candidates"]["items"]["$ref"] == "#/$defs/RequirementCandidate"
         assert "pattern" not in schema["$defs"]["CandidateQuote"]["properties"]["quote"]
+        assert "title" not in schema["$defs"]["CandidateQuote"]
         candidate = {
             "category": "timeline", "statement": "Deliver by Friday.", "basis": "explicit",
             "evidence": [{"source_id": source.source_id, "quote": "Deliver by Friday."}],

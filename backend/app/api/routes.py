@@ -14,7 +14,7 @@ from ..schemas.requests import AnalyzeRequest, RefineRequest
 from ..services.analysis_service import build_analysis
 from ..services.llm_provider import (
     InvalidProviderOutput, LLMProvider, ProviderError, ProviderPayloadTooLarge, ProviderRateLimited,
-    ProviderTimeout,
+    ProviderRefused, ProviderRequestRejected, ProviderTimeout,
 )
 from ..services.refinement_service import refine_analysis
 from ..services.snapshot_integrity import SnapshotIntegrityError, SnapshotSigner
@@ -27,6 +27,8 @@ PROVIDER_FAILURES = {
     ProviderTimeout: (504, None),
     InvalidProviderOutput: (502, ("provider_invalid_output", "The analysis provider returned an invalid result.")),
     ProviderPayloadTooLarge: (502, ("provider_payload_too_large", "The analysis provider could not process the request size.")),
+    ProviderRequestRejected: (502, ("provider_request_rejected", "The analysis provider rejected the request. Check the backend model configuration.")),
+    ProviderRefused: (502, ("provider_refused", "The analysis provider declined to process the request.")),
 }
 SAFE_PROVIDER_STAGES = {"transport", "envelope", "output_limit", "schema", "evidence", "conflict"}
 
@@ -62,7 +64,9 @@ class LimitedBodyRoute(APIRoute):
                     exc.stage if exc.stage in SAFE_PROVIDER_STAGES else "unspecified",
                     exc.upstream_status if type(exc.upstream_status) is int else None,
                 )
-                return error_response(status, detail=detail)
+                delay = exc.retry_after
+                headers = {"Retry-After": str(delay)} if type(delay) is int and 1 <= delay <= 3600 else None
+                return error_response(status, headers, detail=detail)
             except Exception:
                 logger.error("An unexpected API request failure occurred.")
                 return error_response(500)

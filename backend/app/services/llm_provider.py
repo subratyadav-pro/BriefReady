@@ -9,10 +9,14 @@ from ..config.settings import Settings
 class ProviderError(Exception):
     """Provider failure with a message safe to surface without response data."""
 
-    def __init__(self, message: str, *, upstream_status: int | None = None, stage: str | None = None):
+    def __init__(
+        self, message: str, *, upstream_status: int | None = None,
+        stage: str | None = None, retry_after: int | None = None,
+    ):
         super().__init__(message)
         self.upstream_status = upstream_status
         self.stage = stage
+        self.retry_after = retry_after
 
 
 class ProviderConfigurationError(ProviderError):
@@ -40,6 +44,10 @@ class ProviderRefused(ProviderError):
 
 
 class ProviderPayloadTooLarge(ProviderError):
+    pass
+
+
+class ProviderRequestRejected(ProviderError):
     pass
 
 
@@ -121,14 +129,26 @@ async def post_completion(
         raise ProviderUnavailable("The LLM provider could not be reached.", stage="transport") from None
 
     status = response.status_code
+    delay = response.headers.get("Retry-After", "")
+    retry_after = int(delay) if re.fullmatch(r"[0-9]{1,4}", delay) else None
+    if retry_after is not None and not 1 <= retry_after <= 3600:
+        retry_after = None
     if status == 429:
-        raise ProviderRateLimited("The LLM provider rate limit was reached.", upstream_status=status)
+        raise ProviderRateLimited(
+            "The LLM provider rate limit was reached.", upstream_status=status, retry_after=retry_after,
+        )
     if status in (408, 504):
         raise ProviderTimeout("The LLM provider timed out.", upstream_status=status)
     if status == 413:
         raise ProviderPayloadTooLarge("The LLM provider rejected the payload size.", upstream_status=status)
     if status in (401, 403):
         raise ProviderConfigurationError("The LLM provider rejected access.", upstream_status=status)
+    if status in (400, 404, 422):
+        raise ProviderRequestRejected("The LLM provider rejected the request.", upstream_status=status)
+    if status == 503:
+        raise ProviderUnavailable(
+            "The LLM provider is temporarily unavailable.", upstream_status=status, retry_after=retry_after,
+        )
     if not response.is_success:
         raise ProviderUnavailable("The LLM provider returned an HTTP error.", upstream_status=status)
     return response
@@ -136,7 +156,7 @@ async def post_completion(
 
 def gemini_schema(schema: dict) -> dict:
     # String regex and length constraints are enforced by the local Pydantic model.
-    result = {key: value for key, value in schema.items() if key not in {"pattern", "minLength"}}
+    result = {key: value for key, value in schema.items() if key not in {"pattern", "minLength", "title"}}
     for key in ("properties", "$defs"):
         if key in result:
             result[key] = {name: gemini_schema(node) for name, node in result[key].items()}
@@ -175,7 +195,6 @@ class GeminiProvider:
                 "responseMimeType": "application/json",
                 "responseJsonSchema": gemini_schema(schema),
                 "maxOutputTokens": 4096,
-                "candidateCount": 1,
             },
         }
         response = await post_completion(

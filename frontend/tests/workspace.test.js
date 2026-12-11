@@ -81,6 +81,18 @@ test('network and endpoint errors do not fabricate success', async () => {
   await assert.rejects(malformed.analyze('Request'), /unexpected response/);
 });
 
+test('provider backoff hints are exposed without revealing provider details', async () => {
+  const api = createBriefReadyClient('', async () => Response.json(
+    { error: { code: 'rate_limited', message: 'PRIVATE upstream body' } },
+    { status: 429, headers: { 'Retry-After': '31' } },
+  ));
+  await assert.rejects(api.analyze('Request'), (error) => {
+    assert.match(error.message, /Wait 31 seconds/);
+    assert.doesNotMatch(error.message, /PRIVATE/);
+    return true;
+  });
+});
+
 test('Markdown parser represents markup as text and recognizes generated headings and lists', () => {
   assert.deepEqual(markdownBlocks('# Project brief\n\n- Item\n- More'), [
     { kind: 'heading', level: 1, text: 'Project brief' }, { kind: 'list', items: ['Item', 'More'] },
