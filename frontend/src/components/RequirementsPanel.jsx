@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { categoryLabel, reviewLabels, statusLabels } from '../types/analysis.js';
+import { clientExplanation, detailTitle } from '../types/clientCopy.js';
 import { EmptyState, ErrorNotice, StatusBadge } from './WorkspaceUI.jsx';
 
 const filters = ['all', 'confirmed', 'unclear', 'missing'];
@@ -16,15 +17,15 @@ function RequirementEditor({ item, busy, onSave, onClose }) {
       ...(review !== item.review_status ? { review_status: review } : {}),
     })) onClose();
   }}>
-    <label>Requirement wording<textarea rows={3} value={text} onChange={(event) => {
+    <label>What should this say?<textarea rows={3} value={text} onChange={(event) => {
       setText(event.target.value);
       if (review === item.review_status) setReview('edited');
     }} disabled={busy} /></label>
-    <label>Human review<select value={review} onChange={(event) => setReview(event.target.value)} disabled={busy}>
+    <label>Have you checked this?<select value={review} onChange={(event) => setReview(event.target.value)} disabled={busy}>
       {Object.entries(reviewLabels).map(([key, value]) => <option key={key} value={key}>{value}</option>)}
     </select></label>
     <div className="button-row">
-      <button className="button button-primary button-small" type="submit" disabled={busy || !text.trim() || (!changed && review === item.review_status)}>{busy ? 'Saving…' : 'Save review'}</button>
+      <button className="button button-primary button-small" type="submit" disabled={busy || !text.trim() || (!changed && review === item.review_status)}>{busy ? 'Saving…' : 'Save changes'}</button>
       <button className="button button-quiet button-small" type="button" onClick={onClose} disabled={busy}>Cancel</button>
     </div>
   </form>;
@@ -39,10 +40,10 @@ export default function RequirementsPanel({ requirements, selectedId, onSelect, 
     (status === 'all' || item.status === status) && (category === 'all' || item.category === category));
 
   return <section className="panel requirement-panel" aria-labelledby="requirements-title">
-    <div className="panel-heading"><div><h2 id="requirements-title" tabIndex={-1}>Requirements</h2><p>Review each decision and inspect the source behind it.</p></div>
-      <label className="sr-only" htmlFor="category-filter">Filter by category</label>
+    <div className="panel-heading"><div><h2 id="requirements-title" tabIndex={-1}>Project details</h2><p>See what’s agreed, what needs more detail, and where it came from.</p></div>
+      <label className="sr-only" htmlFor="category-filter">Filter by topic</label>
       <select id="category-filter" value={category} onChange={(event) => setCategory(event.target.value)}>
-        <option value="all">All categories</option>
+        <option value="all">All topics</option>
         {categories.map((key) => <option key={key} value={key}>{categoryLabel(key)}</option>)}
       </select>
     </div>
@@ -64,22 +65,22 @@ export default function RequirementsPanel({ requirements, selectedId, onSelect, 
               <StatusBadge status={item.status} />
             </div>
           </div>
-          <h3>{item.requirement}</h3>
-          <p className="requirement-reason">{item.reason}</p>
+          <h3>{detailTitle(item)}</h3>
+          <p className="requirement-reason">{clientExplanation(item)}</p>
           <div className="requirement-actions">
-            <span className="muted review-label">Review: {reviewLabels[item.review_status]}{item.origin === 'user' ? ' · User edit' : ''}</span>
+            <span className="muted review-label">{reviewLabels[item.review_status]}{item.origin === 'user' ? ' · Edited by you' : ''}</span>
             <div className="button-row">
               {!demo && <button className="button button-quiet button-small" type="button" disabled={busy}
                 aria-expanded={editorId === item.id} onClick={() => setEditorId(editorId === item.id ? null : item.id)}>Edit</button>}
               <button className="button button-small" type="button" aria-pressed={active} onClick={() => onSelect(item, true)}>
-                {item.evidence.length ? 'View evidence' : 'View source'} <span aria-hidden="true">↗</span>
+                {item.evidence.length ? 'See original words' : 'See request'} <span aria-hidden="true">↗</span>
               </button>
             </div>
           </div>
           {editorId === item.id && <RequirementEditor key={item.id} item={item} busy={busy} onSave={onSave} onClose={() => setEditorId(null)} />}
         </article>;
       })}
-      {!visible.length && <EmptyState title="No matching requirements">Choose another status or category.</EmptyState>}
+      {!visible.length && <EmptyState title="No details match">Try a different topic or filter.</EmptyState>}
     </div>
   </section>;
 }

@@ -3,19 +3,19 @@ export const ANSWER_LIMIT = 2_000;
 export const ANSWER_SESSION_LIMIT = 20;
 
 const categoryLabels = {
-  objective_scope: 'Objectives and scope',
-  deliverables: 'Deliverables',
-  functional_features: 'Functionality',
-  design_ux: 'Design and UX',
-  constraints_integrations: 'Technical and integrations',
-  timeline: 'Timeline',
+  objective_scope: 'Goals and what to include',
+  deliverables: 'What you’ll get',
+  functional_features: 'What it needs to do',
+  design_ux: 'Look and feel',
+  constraints_integrations: 'Tools and connections',
+  timeline: 'Delivery dates',
   budget: 'Budget',
-  responsibilities_content: 'Responsibilities and content',
-  acceptance_criteria: 'Acceptance criteria',
+  responsibilities_content: 'Who does what',
+  acceptance_criteria: 'How we’ll know it’s done',
 };
 
-export const statusLabels = { confirmed: 'Confirmed', unclear: 'Unclear', missing: 'Missing' };
-export const reviewLabels = { pending: 'Pending', verified: 'Verified', edited: 'Edited' };
+export const statusLabels = { confirmed: 'Agreed', unclear: 'Needs details', missing: 'Not provided' };
+export const reviewLabels = { pending: 'To check', verified: 'Checked', edited: 'Edited' };
 export const categoryLabel = (category) => categoryLabels[category] ?? category;
 export const characterCount = (text) => Array.from(text).length;
 

@@ -4,9 +4,39 @@ import test from 'node:test';
 import { createBriefReadyClient } from '../src/api/briefReadyClient.js';
 import { ANSWER_LIMIT, REQUEST_LIMIT, characterCount, evidenceSegments, inputError, linkedAnswers } from '../src/types/analysis.js';
 import { copyText, downloadText, inlineMarkdown, markdownBlocks } from '../src/types/output.js';
+import { clientBrief, clientChecklist, clientExplanation, clientQuestion, questionWhy } from '../src/types/clientCopy.js';
 
 const fixture = JSON.parse(readFileSync(new URL('../src/data/demoBookshop.json', import.meta.url), 'utf8'));
 const signed = { ...fixture.initial, snapshot_token: 'a'.repeat(64) };
+
+test('client wording explains the specific missing information and gives a reason', () => {
+  const { requirements, questions } = fixture.initial;
+  const date = requirements.find(({ id }) => id === 'decision:delivery_deadline');
+  const question = questions.find(({ requirement_id }) => requirement_id === date.id);
+  assert.match(clientQuestion(question, date), /day, month, and year/);
+  assert.match(questionWhy(date), /what can be ready in time/);
+  assert.match(clientExplanation(date), /day, month, and year/);
+  assert.match(clientQuestion(question, { ...date, reason: 'There is an unresolved contradiction.' }), /dates may conflict/);
+  const feature = { ...date, id: 'req-1', category: 'functional_features', requirement: 'Let customers save favorite books.' };
+  assert.match(clientQuestion(question, feature), /Let customers save favorite books/);
+});
+
+test('client summary and checklist use clear wording without changing the signed response', () => {
+  const before = JSON.stringify(signed);
+  const summary = clientBrief(signed);
+  assert.match(summary, /^# Project summary/);
+  assert.match(summary, /day, month, and year/);
+  assert.match(summary, /Customers must search the catalog and filter books by genre/);
+  assert.doesNotMatch(summary, /decision:|the extraction flagged|critical blockers/i);
+  assert.ok(clientChecklist(signed).some(({ text }) => text.startsWith('Agreed: ')));
+  assert.equal(JSON.stringify(signed), before);
+  const multiline = {
+    ...signed,
+    requirements: signed.requirements.map((item) => item.id === 'decision:design_expectations'
+      ? { ...item, requirement: 'Show <art>\n# Gallery' } : item),
+  };
+  assert.ok(clientBrief(multiline).includes('Show &lt;art&gt; \\# Gallery'));
+});
 
 test('request limits count Unicode code points and reject blank text', () => {
   assert.equal(characterCount('💳\n'), 2);
@@ -51,7 +81,7 @@ test('live requests preserve exact text and send the prior signed snapshot after
   assert.equal(answers.length, 1);
   assert.equal(answers[0].requirement_id, 'decision:delivery_deadline');
   await assert.rejects(client.refine(analysis, { answers }), (error) => {
-    assert.match(error.message, /unavailable/);
+    assert.match(error.message, /can’t check this right now/);
     assert.doesNotMatch(error.message, /private/);
     return true;
   });
@@ -77,8 +107,8 @@ test('fixture snapshots keep exact sources and improve readiness without a live 
 test('network and endpoint errors do not fabricate success', async () => {
   const offline = createBriefReadyClient('', async () => { throw new TypeError('offline'); });
   const malformed = createBriefReadyClient('', async () => Response.json(fixture.initial));
-  await assert.rejects(offline.checkBackendHealth(), /Could not reach/);
-  await assert.rejects(malformed.analyze('Request'), /unexpected response/);
+  await assert.rejects(offline.checkBackendHealth(), /couldn’t connect/);
+  await assert.rejects(malformed.analyze('Request'), /couldn’t show the result/);
 });
 
 test('provider backoff hints are exposed without revealing provider details', async () => {
