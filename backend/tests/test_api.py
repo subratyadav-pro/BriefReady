@@ -7,7 +7,8 @@ import sys
 import pytest
 from httpx import ASGITransport, AsyncClient, MockTransport, ReadTimeout, Response
 
-from app.api.routes import get_provider, get_settings
+from app.api.request_limits import RequestLimits
+from app.api.routes import get_provider, get_request_limits, get_settings
 from app.config.settings import Settings
 from app.main import app
 from app.schemas.analysis import Analysis, MAX_BODY_BYTES
@@ -46,6 +47,8 @@ class OfflineProvider:
 def offline_provider(monkeypatch):
     provider = OfflineProvider()
     monkeypatch.setitem(app.dependency_overrides, get_provider, lambda: provider)
+    limits = RequestLimits()
+    monkeypatch.setitem(app.dependency_overrides, get_request_limits, lambda: limits)
     monkeypatch.setitem(app.dependency_overrides, get_settings, lambda: Settings(
         _env_file=None, llm_provider="gemini", gemini_api_key=None, llm_api_key=None,
         llm_max_attempts=2, snapshot_signing_key=None,
