@@ -254,7 +254,7 @@ Copy `backend/.env.example` to `backend/.env` for local overrides, or set the va
 
 ## Testing and evaluation
 
-Run `npm test` and `npm run build` from `frontend/`. Start the Vite app and select **Open offline demo** to explore the synthetic bookshop snapshot without contacting the backend for analysis or using Gemini quota. In **Clarifications**, load and submit the sample deadline answer to see the revision and readiness update.
+Run `npm test` and `npm run build` from `frontend/`. Start the Vite app and select **Try an example** to explore the bookshop project without using Gemini quota. Under **Questions**, select **Use example answer** and then **Update my plan** to see how the delivery date changes the score.
 
 The live workspace uses the configured backend. It keeps the last successful signed snapshot and answer drafts in browser memory when a refinement fails. Local Markdown edits are separate from that snapshot. Refreshing the page clears the active workspace.
 

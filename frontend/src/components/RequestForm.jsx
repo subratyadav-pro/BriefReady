@@ -4,43 +4,43 @@ import { characterCount, inputError, REQUEST_LIMIT } from '../types/analysis.js'
 import { ErrorNotice } from './WorkspaceUI.jsx';
 
 export default function RequestForm({ text, onChange, onAnalyze, busy, analyzing, error, analyzed }) {
-  const [submitted, setSubmitted] = useState(false);
-  const invalid = inputError(text, REQUEST_LIMIT, 'a client request');
-  const feedback = submitted || characterCount(text) > REQUEST_LIMIT ? invalid : '';
+  const [showEmpty, setShowEmpty] = useState(false);
+  const invalid = inputError(text, REQUEST_LIMIT, 'a short description of what you need');
+  const feedback = showEmpty || characterCount(text) > REQUEST_LIMIT ? invalid : '';
   const submit = () => {
-    setSubmitted(true);
+    setShowEmpty(!text.trim());
     if (!invalid && !busy) onAnalyze();
   };
 
   return <section className="panel request-panel" aria-labelledby="request-title">
     <div className="panel-heading">
-      <div><h2 id="request-title">Client request</h2><p>Paste the original request, with any scope, timing, or delivery details.</p></div>
-      {text && <button type="button" className="button button-quiet button-small" disabled={busy} onClick={() => { onChange(''); setSubmitted(false); }}>Clear</button>}
+      <div><h2 id="request-title">What would you like to build?</h2><p>Write or paste a short description. Add what you need, when you need it, and anything already agreed.</p></div>
+      {text && <button type="button" className="button button-quiet button-small" disabled={busy} onClick={() => { onChange(''); setShowEmpty(false); }}>Clear</button>}
     </div>
     <form onSubmit={(event) => { event.preventDefault(); submit(); }}>
-      <label className="sr-only" htmlFor="client-request">Client request text</label>
+      <label className="sr-only" htmlFor="client-request">What would you like to build?</label>
       <textarea id="client-request" value={text} rows={analyzed ? 4 : 6} disabled={busy}
-        placeholder="e.g. Build an e-commerce website with online payments…"
+        placeholder="For example, I need a website where customers can buy books."
         aria-invalid={Boolean(feedback)} aria-describedby="request-count request-validation"
-        onChange={(event) => onChange(event.target.value)} />
+        onChange={(event) => { onChange(event.target.value); setShowEmpty(false); }} />
       <div className="request-meta">
-        <span id="request-validation" className="field-error">{feedback}</span>
+        <span id="request-validation" className="field-error" aria-live="polite">{feedback}</span>
         <span id="request-count" className="muted">{characterCount(text).toLocaleString('en-US')} / 10,000</span>
       </div>
       <div className="request-actions">
         <div className="sample-actions" aria-label="Sample requests">
           <span className="muted">Examples</span>
           {sampleRequests.map((sample) => <button type="button" key={sample.name} className="sample-chip" disabled={busy}
-            onClick={() => { onChange(sample.text); setSubmitted(false); }}>{sample.name}</button>)}
+            onClick={() => { onChange(sample.text); setShowEmpty(false); }}>{sample.name}</button>)}
         </div>
         <button className="button button-primary" type="submit" disabled={busy}>
           {analyzing && <span className="spinner" aria-hidden="true" />}
-          {analyzing ? 'Analyzing…' : analyzed ? 'Analyze new request' : 'Analyze request'}
+          {analyzing ? 'Checking your request…' : analyzed ? 'Check a new request' : 'Check my request'}
           {!analyzing && <span aria-hidden="true">↗</span>}
         </button>
       </div>
     </form>
-    {analyzing && <p className="quiet-note" role="status">Extracting requirements and checking their sources…</p>}
+    {analyzing && <p className="quiet-note" role="status">We’re checking what’s clear and what needs an answer…</p>}
     <ErrorNotice message={error} onRetry={submit} disabled={busy} />
   </section>;
 }

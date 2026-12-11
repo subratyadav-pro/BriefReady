@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { clientBrief, clientChecklist } from '../types/clientCopy.js';
 import { copyText, downloadText, inlineMarkdown, markdownBlocks } from '../types/output.js';
 import { EmptyState, StatusBadge } from './WorkspaceUI.jsx';
 
@@ -24,45 +25,46 @@ function MarkdownPreview({ text }) {
 export default function OutputPanel({ analysis, draft, onDraft, onResetDraft, onRequirement }) {
   const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState('');
-  const text = draft?.text ?? analysis.brief;
+  const text = draft?.text ?? clientBrief(analysis);
+  const checklist = clientChecklist(analysis);
   async function copy(value, label) {
     try { await copyText(value); setNotice(`${label} copied.`); }
-    catch { setNotice('Clipboard unavailable. Select the text to copy it manually.'); }
+    catch { setNotice('Couldn’t copy automatically. Select the text and copy it yourself.'); }
   }
 
   return <section className="panel" aria-labelledby="brief-title">
-    <div className="panel-heading"><div><h2 id="brief-title">Project brief</h2><p>Review the Markdown and make local edits before sharing.</p></div>
+    <div className="panel-heading"><div><h2 id="brief-title">Project summary</h2><p>Check the summary and make any changes before sharing it.</p></div>
       <div className="button-row">
-        <button className="button button-small" type="button" onClick={() => copy(text, 'Brief')}>Copy brief</button>
+        <button className="button button-small" type="button" onClick={() => copy(text, 'Summary')}>Copy summary</button>
         <button className="button button-small" type="button" onClick={() => {
-          try { downloadText(text, 'briefready-project-brief.md'); setNotice('Markdown download started.'); }
-          catch { setNotice('Could not start the download. Copy the brief instead.'); }
-        }}>Download .md</button>
+          try { downloadText(text, 'briefready-project-brief.md'); setNotice('Summary download started.'); }
+          catch { setNotice('Couldn’t start the download. You can still copy the summary.'); }
+        }}>Download summary</button>
       </div>
     </div>
     <p className="inline-feedback" role="status">{notice}</p>
     <div className="brief-toolbar">
       <div className="button-row">
         <button type="button" className="filter-button" aria-pressed={!editing} onClick={() => setEditing(false)}>Preview</button>
-        <button type="button" className="filter-button" aria-pressed={editing} onClick={() => setEditing(true)}>Edit Markdown</button>
+        <button type="button" className="filter-button" aria-pressed={editing} onClick={() => setEditing(true)}>Edit summary</button>
       </div>
-      {draft && <button type="button" className="button button-quiet button-small" onClick={onResetDraft}>Use generated brief</button>}
+      {draft && <button type="button" className="button button-quiet button-small" onClick={onResetDraft}>Use latest summary</button>}
     </div>
-    {draft && <p className="quiet-note">Local draft from revision {draft.revision}.{draft.revision !== analysis.revision && ` The backend has generated revision ${analysis.revision}.`}</p>}
-    {editing ? <textarea className="markdown-editor" rows={16} aria-label="Edit project brief Markdown" value={text} onChange={(event) => onDraft(event.target.value)} /> : <MarkdownPreview text={text} />}
+    {draft && <p className="quiet-note">Your edited summary is based on version {draft.revision}.{draft.revision !== analysis.revision && ` A newer version is available: ${analysis.revision}.`}</p>}
+    {editing ? <textarea className="markdown-editor" rows={16} aria-label="Edit your project summary" value={text} onChange={(event) => onDraft(event.target.value)} /> : <MarkdownPreview text={text} />}
     <div className="history checklist">
-      <div className="panel-heading"><div><h3>Deliverables checklist</h3></div>
-        <button type="button" className="button button-small" disabled={!analysis.checklist.length}
-          onClick={() => copy(analysis.checklist.map((item) => `- ${item.text}`).join('\n'), 'Checklist')}>Copy checklist</button>
+      <div className="panel-heading"><div><h3>Checklist of what you’ll get</h3></div>
+        <button type="button" className="button button-small" disabled={!checklist.length}
+          onClick={() => copy(checklist.map((item) => `- ${item.text}`).join('\n'), 'Checklist')}>Copy checklist</button>
       </div>
-      {analysis.checklist.length ? <ul>{analysis.checklist.map((item, index) => {
+      {checklist.length ? <ul>{checklist.map((item, index) => {
         const requirement = analysis.requirements.find(({ id }) => id === item.requirement_id);
         return <li key={`${item.requirement_id}-${index}`}>
           <span>{item.text}</span>
           {requirement && <div className="button-row"><StatusBadge status={requirement.status} />
-            <button type="button" className="button button-small" onClick={() => onRequirement(requirement)}>View requirement ↗</button></div>}
+            <button type="button" className="button button-small" onClick={() => onRequirement(requirement)}>See project detail ↗</button></div>}
         </li>;
-      })}</ul> : <EmptyState title="No checklist entries">Deliverable decisions will appear here when available.</EmptyState>}
+      })}</ul> : <EmptyState title="No checklist entries">We’ll list what you’ll get once it’s agreed.</EmptyState>}
     </div>
   </section>;
 }

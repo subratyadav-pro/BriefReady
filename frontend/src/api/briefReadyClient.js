@@ -1,19 +1,19 @@
 const apiBaseUrl = (import.meta.env?.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '');
 const messages = {
-  invalid_snapshot: 'This session could not be verified. Keep your current work and start a new analysis when ready.',
-  body_too_large: 'This request is too large for the backend. Shorten the input or answer.',
-  validation_error: 'The backend rejected the input. Check the text and answer limits.',
-  rate_limited: 'The AI provider is receiving too many requests. Wait a moment and retry.',
-  provider_unavailable: 'The AI provider is unavailable. Your work is preserved. Retry when it is back.',
-  provider_invalid_output: 'The provider returned a result the backend could not verify. Retry the request.',
-  provider_payload_too_large: 'The provider could not process this much text. Try a shorter request.',
-  provider_request_rejected: 'The provider rejected the request. Check the backend model configuration before retrying.',
-  provider_refused: 'The provider declined the request. Review the submitted text before retrying.',
-  provider_timeout: 'The provider took too long. Your work is preserved. Try again.',
+  invalid_snapshot: 'We can’t reopen this version. Copy anything you want to keep, then check your request again.',
+  body_too_large: 'There’s too much text to check at once. Try shortening your request or answer.',
+  validation_error: 'We couldn’t use that text. Check that your request or answer isn’t blank or over the limit.',
+  rate_limited: 'We’re checking a lot of requests right now. Wait a moment, then try again.',
+  provider_unavailable: 'We can’t check this right now. Your work is still here. Try again in a moment.',
+  provider_invalid_output: 'We couldn’t check the result against what you sent. Please try again.',
+  provider_payload_too_large: 'There’s too much text to check at once. Try shortening your request or answer.',
+  provider_request_rejected: 'We couldn’t check this request. If trying again doesn’t help, contact the person who set up BriefReady.',
+  provider_refused: 'We couldn’t use that text. Try describing the project in a different way.',
+  provider_timeout: 'Checking took longer than expected. Your work is still here. Try again.',
 };
 
 function invalidResponse() {
-  return new Error('The backend returned an unexpected response. Your work is preserved.');
+  return new Error('We couldn’t show the result. Your work is still here. Try again.');
 }
 
 export function createBriefReadyClient(baseUrl = apiBaseUrl, fetchRequest = globalThis.fetch) {
@@ -31,8 +31,8 @@ export function createBriefReadyClient(baseUrl = apiBaseUrl, fetchRequest = glob
       });
     } catch (error) {
       throw new Error(error.name === 'TimeoutError'
-        ? 'The backend took too long to respond. Try again.'
-        : 'Could not reach the backend. Check the connection and try again.');
+        ? 'Checking took longer than expected. Try again.'
+        : 'We couldn’t connect. Check your connection and try again.');
     }
     const data = await response.json().catch(() => null);
     if (!response.ok) {
@@ -40,9 +40,9 @@ export function createBriefReadyClient(baseUrl = apiBaseUrl, fetchRequest = glob
       const delay = Number(response.headers.get('Retry-After'));
       if ((response.status === 429 || code === 'provider_unavailable')
           && Number.isInteger(delay) && delay >= 1 && delay <= 3600) {
-        throw new Error(`The AI provider is temporarily unavailable. Wait ${delay} seconds before retrying. Your work is preserved.`);
+        throw new Error(`We can’t check this right now. Wait ${delay} seconds and try again. Your work is still here.`);
       }
-      throw new Error(Object.hasOwn(messages, code) ? messages[code] : `Request failed (HTTP ${response.status}). Try again.`);
+      throw new Error(Object.hasOwn(messages, code) ? messages[code] : 'We couldn’t complete that. Try again.');
     }
     return data;
   }

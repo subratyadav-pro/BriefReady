@@ -10,9 +10,9 @@ import { EmptyState } from '../components/WorkspaceUI.jsx';
 import demoFixture from '../data/demoBookshop.json';
 
 const tabs = [
-  { key: 'requirements', label: 'Requirements' },
-  { key: 'clarifications', label: 'Clarifications' },
-  { key: 'brief', label: 'Project brief' },
+  { key: 'requirements', label: 'Project details' },
+  { key: 'clarifications', label: 'Questions' },
+  { key: 'brief', label: 'Project summary' },
 ];
 
 const firstEvidence = (analysis) => analysis.requirements.find((item) => item.status === 'confirmed' && item.evidence.length)
@@ -130,7 +130,7 @@ export default function AnalysisWorkspace({ client = briefReadyClient }) {
       setTab('requirements');
       setSelectionVersion((version) => version + 1);
       resetSelection(next);
-      setFeedback('Analysis ready.');
+      setFeedback('Your plan is ready.');
     });
   }
 
@@ -138,13 +138,13 @@ export default function AnalysisWorkspace({ client = briefReadyClient }) {
     return run(kind, async () => {
       const next = await client.refine(live, changes);
       if (next.analysis_id !== live.analysis_id || next.revision !== live.revision + 1) {
-        throw new Error('The backend returned an unexpected revision. The previous analysis is preserved.');
+        throw new Error('We couldn’t update your plan. Your last version is still here.');
       }
       setLivePreviousScore(live.readiness.score);
       setLive(next);
       setHealth('online');
       if (changes.answers) setLiveDrafts({});
-      setFeedback(`Revision ${next.revision} is ready.`);
+      setFeedback(`Version ${next.revision} is ready.`);
     });
   }
 
@@ -155,7 +155,7 @@ export default function AnalysisWorkspace({ client = briefReadyClient }) {
       && answer.question_id === demoFixture.questionId && answer.answer === demoFixture.answer) {
       setDemoResult(demoFixture.refined);
       setDemoDrafts({});
-      setFeedback('Demo revision 2 is ready.');
+      setFeedback('The example plan is updated.');
     }
   }
 
@@ -184,17 +184,17 @@ export default function AnalysisWorkspace({ client = briefReadyClient }) {
   }
 
   return <>
-    <a className="skip-link" href="#main-workspace">Skip to workspace</a>
+    <a className="skip-link" href="#main-workspace">Skip to project plan</a>
     <header className="app-header">
       <div className="header-inner">
         <div className="brand"><span className="brand-mark" aria-hidden="true"><i /><i /><i /></span>BriefReady<span className="brand-divider" /><span className="brand-area">Workspace</span></div>
         <div className="header-actions">
           {!demo && <button type="button" className="health-button" onClick={recheckHealth} disabled={health === 'checking'}
-            title="Check backend connection">
-            <i className={`health-dot ${health}`} />{health === 'online' ? 'Backend connected' : health === 'offline' ? 'Backend offline' : 'Checking backend'}
+            title="Check the connection">
+            <i className={`health-dot ${health}`} />{health === 'online' ? 'Ready to check requests' : health === 'offline' ? 'Can’t connect' : 'Checking connection'}
           </button>}
           <button type="button" className="button button-small" onClick={switchMode} disabled={busy}>
-            {demo ? 'Back to live workspace' : 'Open offline demo'} <span aria-hidden="true">↗</span>
+            {demo ? 'Back to my project' : 'Try an example'} <span aria-hidden="true">↗</span>
           </button>
         </div>
       </div>
@@ -202,24 +202,24 @@ export default function AnalysisWorkspace({ client = briefReadyClient }) {
     <main id="main-workspace" className="workspace">
       <div className="workspace-heading">
         <div>
-          <h1>{demo ? 'Bookshop project demo' : 'Project workspace'}</h1>
-          <p>{demo ? 'Inspect a sample client request and resolve its delivery deadline.' : 'Turn a client request into an evidence-backed project brief.'}</p>
+          <h1>{demo ? 'Bookshop example' : 'Plan your project'}</h1>
+          <p>{demo ? 'See what’s clear in a bookshop project and try answering one question.' : 'Tell us what you want to build. We’ll show what’s clear and what still needs an answer.'}</p>
         </div>
         <div className="workspace-actions">
-          {analysis && <span className="revision">Revision {analysis.revision}</span>}
+          {analysis && <span className="revision">Version {analysis.revision}</span>}
           {(analysis || text) && <button type="button" className="button button-quiet button-small" onClick={resetWorkspace} disabled={busy}>
-            {demo ? 'Reset demo' : 'Reset workspace'}
+            {demo ? 'Restart example' : 'Start over'}
           </button>}
         </div>
       </div>
-      {demo && <p className="demo-banner"><strong>Offline demo</strong><span>Synthetic fixture data · No API calls</span></p>}
+      {demo && <p className="demo-banner"><strong>Example project</strong><span>Uses made-up details and answers. No internet connection needed.</span></p>}
       <p className="sr-only" role="status">{feedback}</p>
       <div className="workspace-grid">
         <div className="workspace-main">
           {!demo && <RequestForm key={requestVersion} text={text} onChange={setText} onAnalyze={analyze} error={errors.analyze}
             analyzing={operation === 'analyze'} busy={busy} analyzed={Boolean(analysis)} />}
           {analysis ? <>
-            <nav className="workspace-nav" aria-label="Analysis sections">
+            <nav className="workspace-nav" aria-label="Project plan sections">
               {tabs.map((item) => <button key={item.key} aria-pressed={tab === item.key} type="button" onClick={() => setTab(item.key)}>
                 {item.label}
                 {item.key !== 'brief' && <span>{item.key === 'requirements' ? analysis.requirements.length : analysis.questions.length}</span>}
@@ -235,8 +235,8 @@ export default function AnalysisWorkspace({ client = briefReadyClient }) {
             {tab === 'brief' && <OutputPanel analysis={analysis} draft={localBrief}
               onDraft={(value) => setLocalBrief((old) => ({ text: value, revision: old?.revision ?? analysis.revision }))}
               onResetDraft={() => setLocalBrief(null)} onRequirement={selectRequirement} />}
-          </> : <section className="panel no-analysis"><EmptyState title="No analysis yet">
-            Results will appear here with requirements, clarification questions, and the project brief.
+          </> : <section className="panel no-analysis"><EmptyState title="No project plan yet">
+            Check a request to see your project details, open questions, and summary.
           </EmptyState></section>}
         </div>
         <div className="workspace-sidebar">
