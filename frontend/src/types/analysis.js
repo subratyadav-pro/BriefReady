@@ -1,1 +1,62 @@
-// Reserved for the analysis phase.
+export const REQUEST_LIMIT = 10_000;
+export const ANSWER_LIMIT = 2_000;
+export const ANSWER_SESSION_LIMIT = 20;
+
+const categoryLabels = {
+  objective_scope: 'Objectives and scope',
+  deliverables: 'Deliverables',
+  functional_features: 'Functionality',
+  design_ux: 'Design and UX',
+  constraints_integrations: 'Technical and integrations',
+  timeline: 'Timeline',
+  budget: 'Budget',
+  responsibilities_content: 'Responsibilities and content',
+  acceptance_criteria: 'Acceptance criteria',
+};
+
+export const statusLabels = { confirmed: 'Confirmed', unclear: 'Unclear', missing: 'Missing' };
+export const reviewLabels = { pending: 'Pending', verified: 'Verified', edited: 'Edited' };
+export const categoryLabel = (category) => categoryLabels[category] ?? category;
+export const characterCount = (text) => Array.from(text).length;
+
+export function inputError(text, limit, label) {
+  if (!text.trim()) return `Enter ${label}.`;
+  if (characterCount(text) > limit) return `Use at most ${limit.toLocaleString('en-US')} characters.`;
+  return '';
+}
+
+export function linkedAnswers(questions, drafts) {
+  return questions.flatMap(({ id, requirement_id }) => {
+    const answer = drafts[id];
+    return answer?.trim() ? [{ requirement_id, question_id: id, answer }] : [];
+  });
+}
+
+export function evidenceSegments(source, evidence) {
+  const offsets = [0];
+  for (const point of source.text) offsets.push(offsets.at(-1) + point.length);
+
+  const matches = evidence.flatMap(({ source_id, start, end, quote }) => {
+    if (source_id !== source.source_id || !Number.isInteger(start) || !Number.isInteger(end)
+      || start < 0 || end <= start || end >= offsets.length) return [];
+    const from = offsets[start];
+    const to = offsets[end];
+    return source.text.slice(from, to) === quote ? [{ from, to }] : [];
+  }).sort((a, b) => a.from - b.from || a.to - b.to);
+
+  const ranges = [];
+  for (const match of matches) {
+    const previous = ranges.at(-1);
+    if (previous && match.from < previous.to) previous.to = Math.max(previous.to, match.to);
+    else ranges.push({ ...match });
+  }
+  const segments = [];
+  let cursor = 0;
+  for (const { from, to } of ranges) {
+    if (from > cursor) segments.push({ text: source.text.slice(cursor, from), highlighted: false });
+    segments.push({ text: source.text.slice(from, to), highlighted: true });
+    cursor = to;
+  }
+  if (cursor < source.text.length) segments.push({ text: source.text.slice(cursor), highlighted: false });
+  return segments;
+}
