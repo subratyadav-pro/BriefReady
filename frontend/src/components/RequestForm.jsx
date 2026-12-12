@@ -16,7 +16,7 @@ export default function RequestForm({ text, onChange, onAnalyze, busy, analyzing
 
   return <section className="panel request-panel" aria-labelledby="request-title">
     <div className="panel-heading">
-      <div><h2 id="request-title">What would you like to build?</h2><p>Write or paste a short description. Add what you need, when you need it, and anything already agreed.</p></div>
+      <div><h2 id="request-title">What would you like to build?</h2><p>Write or paste a short description. If you know who it’s for, what they need to do, or when it’s needed, include that too.</p></div>
       {text && <button type="button" className="button button-quiet button-small" disabled={busy} onClick={() => { onChange(''); setShowEmpty(false); }}>Clear</button>}
     </div>
     <form onSubmit={(event) => { event.preventDefault(); submit(); }}>
