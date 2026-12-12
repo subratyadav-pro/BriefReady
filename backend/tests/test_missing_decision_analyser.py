@@ -130,3 +130,86 @@ def test_unsupported_extracted_amount_keeps_only_grounded_decision_topic():
     assert budget.status == RequirementStatus.UNCLEAR
     assert budget.requirement == "Project budget"
     assert budget.evidence[0].quote == source.text
+
+
+def test_replays_paraphrased_bookshop_requirements_using_only_exact_source_wording():
+    clauses = (
+        "Build an e-commerce website for a neighborhood bookshop.",
+        "Customers must search the catalog and filter books by genre.",
+        "Accept online payments.",
+        "Make the storefront look modern.",
+        "Deliver by 2027-04-30.",
+        "The client will provide product photos.",
+    )
+    source = prepare_original(" ".join(clauses))
+    pairs = (
+        (Category.DELIVERABLES, "Create an online bookstore with a loyalty scheme."),
+        (Category.FUNCTIONAL_FEATURES, "Allow customers to search and filter the product catalog."),
+        (Category.FUNCTIONAL_FEATURES, "Support online payments."),
+        (Category.DESIGN_UX, clauses[3]),
+        (Category.TIMELINE, "Delivery deadline is April 30, 2027."),
+    )
+    result = analyse_missing_decisions([
+        extracted(source, quote, category, statement=statement)
+        for quote, (category, statement) in zip(clauses, pairs)
+    ], [source])
+    by_id = decisions(result)
+    keys = ("deliverables", "core_functionality", "payment_functionality", "design_expectations",
+            "delivery_deadline", "content_owner")
+    for key, quote in zip(keys, clauses):
+        item = by_id[f"decision:{key}"]
+        expected = RequirementStatus.UNCLEAR if key == "design_expectations" else RequirementStatus.CONFIRMED
+        assert item.status == expected
+        assert item.requirement == quote
+        assert quote in {span.quote for span in item.evidence}
+        assert all(source.text[span.start:span.end] == span.quote for span in item.evidence)
+    assert "loyalty scheme" not in " ".join(item.requirement for item in by_id.values())
+    assert by_id["decision:payment_provider"].status == RequirementStatus.MISSING
+    assert by_id["decision:required_pages"].status == RequirementStatus.MISSING
+
+
+def test_payment_capability_stays_confirmed_when_the_provider_is_undecided_in_the_same_sentence():
+    source = prepare_original("Accept online payments, but the payment provider is TBD.")
+    result = analyse_missing_decisions([
+        extracted(source, "Accept online payments", Category.FUNCTIONAL_FEATURES),
+    ], [source])
+    by_id = decisions(result)
+    assert by_id["decision:payment_functionality"].status == RequirementStatus.CONFIRMED
+    assert by_id["decision:payment_provider"].status == RequirementStatus.UNCLEAR
+    assert result.blocker_ids == tuple(item.id for item in result.requirements if item.critical and item.status != "confirmed")
+    assert "decision:payment_provider" in result.blocker_ids
+
+
+@pytest.mark.parametrize("phrase", ["I will supply all product photos.", "Product photos will be supplied by the client."])
+def test_explicit_content_owner_is_recovered_even_without_a_candidate(phrase):
+    source = prepare_original(f"Build a portfolio website. No online payments are needed. {phrase}")
+    by_id = decisions(analyse_missing_decisions([], [source]))
+    owner = by_id["decision:content_owner"]
+    assert owner.requirement == phrase
+    assert owner.status == RequirementStatus.CONFIRMED
+    assert "decision:payment_provider" not in by_id
+
+
+@pytest.mark.parametrize("text", ["The client might provide product photos.",
+                                  "The client will provide product photos if we decide to use them.",
+                                  "Who will provide the product photos?"])
+def test_mentions_of_content_do_not_create_a_commitment(text):
+    source = prepare_original(text)
+    owner = decisions(analyse_missing_decisions([], [source]))["decision:content_owner"]
+    assert owner.status == RequirementStatus.UNCLEAR
+
+
+def test_deterministic_payment_candidate_does_not_override_an_opposite_statement():
+    source = prepare_original("Accept online payments. Do not accept online payments.")
+    payment = decisions(analyse_missing_decisions([], [source]))["decision:payment_functionality"]
+    assert payment.status == RequirementStatus.UNCLEAR
+    assert "opposite requirement" in payment.reason
+
+
+def test_a_model_conflict_is_retained_when_a_candidate_paraphrases_the_quote():
+    source = prepare_original("Accept online payments. Do not accept online payments.")
+    candidate = extracted(source, "Accept online payments.", Category.FUNCTIONAL_FEATURES,
+                          statement="Use a web checkout.", potential_conflict="Payment statements conflict.")
+    payment = decisions(analyse_missing_decisions([candidate], [source]))["decision:payment_functionality"]
+    assert payment.status == RequirementStatus.UNCLEAR
+    assert "unresolved contradiction" in payment.reason

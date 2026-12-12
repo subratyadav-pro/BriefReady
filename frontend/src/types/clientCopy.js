@@ -29,7 +29,7 @@ const decisions = {
     'A date helps us plan the work and tell you what can be ready in time.', 'The dates may conflict. Which day, month, and year should we use?'),
   budget: copy('Project budget', 'Budget', 'How much can you spend, and in which currency?',
     'This helps us suggest work that fits what you can spend.', 'The amounts may conflict. Which amount and currency should we use?'),
-  responsibility_owner: copy('Project responsibilities', 'Who does what', 'Who will send what we need, and who should approve the finished work?',
+  responsibility_owner: copy('Project responsibilities', 'Who does what', 'Who will handle the work, and who should approve it when it’s finished?',
     'Knowing who to ask helps us avoid delays.', 'Who should handle this task or give the final approval?'),
   content_owner: copy('Content ownership', 'Who sends the text and photos', 'Who will send the text, photos, or other material we need?',
     'The work can be delayed if these materials aren’t ready when we need them.', 'Who should send and approve the text, photos, or other material?'),
@@ -80,6 +80,12 @@ export function clientExplanation(item) {
 
 function askAbout(item, subject) {
   const conflict = hasConflict(item);
+  if (!conflict && item.id === 'decision:content_owner') {
+    const evidence = item.evidence.map(({ quote }) => quote).join(' ');
+    if (/\b(?:photos|photographs|images)\b/i.test(evidence) && !/\b(?:copy|text|content|assets)\b/i.test(evidence)) {
+      return 'Who will send the photos or images we need?';
+    }
+  }
   if (namedDecision(item) || item.category === 'timeline' || item.category === 'budget') {
     return conflict ? subject.conflict : subject.ask;
   }

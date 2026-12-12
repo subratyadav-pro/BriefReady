@@ -10,15 +10,16 @@ from ..config.categories import Category, CategoryRule, ProjectContext, category
 from ..config.decision_rules import DECISIONS
 from ..schemas.analysis import Clarification, Requirement, RequirementStatus, Source
 from ..schemas.extraction import CandidateBasis, CandidateQuote, RequirementCandidate
-from .ambiguity_detector import ANSWER_RECONCILIATION_REASON
-from .evidence_validator import CLAUSE_BREAK, index_sources, validate_evidence
+from .ambiguity_detector import ANSWER_RECONCILIATION_REASON, NEGATION, TENTATIVE, deadline_values
+from .evidence_validator import CLAUSE_BREAK, enclosing_clause, index_sources, validate_evidence
 from .requirement_classifier import (
     DIRECT_SUPPORT_REASON, classify_candidate, classify_missing_decision,
 )
+from .source_assertions import explicit_source_assertion
 
 WEB_PROJECT = re.compile(r"\b(?:website|web site|web page|portfolio|landing page|online store|e[- ]commerce)\b", re.I)
 INTERFACE = re.compile(r"\b(?:dashboard|portal|user interface|mobile app|web app|admin panel)\b", re.I)
-COMMERCE = re.compile(r"\b(?:e[- ]commerce|online (?:store|shop|payments?)|checkout|shopping cart)\b", re.I)
+COMMERCE = re.compile(r"\b(?:e[- ]commerce|online (?:store|shop|payments?)|card payments?|checkout|shopping cart)\b", re.I)
 SLOT_PREFIX = "decision:"
 SINGLE_CHOICE_SLOTS = {"payment_provider", "delivery_deadline", "budget"}
 SPECIFIC_FIRST = {
@@ -49,7 +50,8 @@ def infer_project_context(sources: Sequence[Source]) -> ProjectContext:
     return ProjectContext(
         has_user_interface=web or bool(INTERFACE.search(text)),
         has_constraints_or_integrations=bool(DECISIONS["constraints_or_integrations"].cue.search(text)),
-        is_commerce=bool(COMMERCE.search(text)),
+        is_commerce=any(COMMERCE.search(clause) and not NEGATION.search(clause) and not TENTATIVE.search(clause)
+                        for clause in CLAUSE_BREAK.split(text)),
         budget_relevant=bool(DECISIONS["budget"].cue.search(text)),
         needs_content=web or bool(DECISIONS["content_owner"].cue.search(text)),
         needs_page_list=web,
@@ -64,10 +66,11 @@ def _candidate_key(candidate: RequirementCandidate) -> str:
     return _normalise(candidate.statement) or candidate.statement.casefold()
 
 
-def _slot(candidate: RequirementCandidate, slots: tuple[str, ...]) -> str | None:
-    # Specific cues take precedence over broad ones, e.g. a payment provider over integration.
+def _slot(candidate: RequirementCandidate, slots: tuple[str, ...], passages: Sequence[str]) -> str | None:
     ordered = SPECIFIC_FIRST.get(candidate.category, slots)
-    return next((key for key in ordered if key in slots and DECISIONS[key].cue.search(candidate.statement)), None)
+    supported = [key for key in ordered if key in slots and any(DECISIONS[key].cue.search(text) for text in passages)]
+    return next((key for key in supported if DECISIONS[key].cue.search(candidate.statement)),
+                supported[0] if len(supported) == 1 else None)
 
 
 def _mentions(sources: Sequence[Source], key: str, sibling_slots: tuple[str, ...]):
@@ -83,7 +86,12 @@ def _mentions(sources: Sequence[Source], key: str, sibling_slots: tuple[str, ...
                 continue
             if excluded in sibling_slots and DECISIONS[excluded].cue.search(clause):
                 continue
-            yield CandidateQuote(source_id=source.source_id, quote=clause)
+            yield CandidateQuote(source_id=source.source_id, quote=clause.strip())
+
+
+def _assertion(category: Category, citation: CandidateQuote) -> RequirementCandidate:
+    return RequirementCandidate(category=category, statement=citation.quote, basis=CandidateBasis.EXPLICIT,
+                                evidence=[citation], ambiguity=None, potential_conflict=None)
 
 
 def _confirmed_or_unclear(requirements: Sequence[Requirement]) -> Requirement:
@@ -130,9 +138,7 @@ def analyse_missing_decisions(
         available = slots[candidate.category]
         if not available or not evidence or candidate.basis == CandidateBasis.INFERRED:
             continue
-        key = _slot(candidate, available)
-        if key and not any(DECISIONS[key].cue.search(span.quote) for span in evidence):
-            key = None
+        key = _slot(candidate, available, [span.quote for span in evidence])
         if key is None:
             linked = {linked_slots.get(span.source_id) for span in evidence}
             matching = [slot for slot in available if slot in linked]
@@ -152,8 +158,22 @@ def analyse_missing_decisions(
         if DIRECT_SUPPORT_REASON in requirement.reason:
             if key is None:
                 continue
+            recovered = None
+            if candidate.ambiguity is None and candidate.potential_conflict is None:
+                for span in evidence:
+                    passage = enclosing_clause(source_index[span.source_id], span).strip()
+                    if not explicit_source_assertion(key, passage):
+                        continue
+                    if key == "delivery_deadline" and deadline_values(candidate.statement) != deadline_values(passage):
+                        continue
+                    grounded = _assertion(candidate.category, CandidateQuote(source_id=span.source_id, quote=passage))
+                    checked = classify_candidate(grounded, sources, requirement_id=identifier,
+                                                 clarifications=clarifications, critical=DECISIONS[key].critical)
+                    if checked.status == RequirementStatus.CONFIRMED:
+                        recovered = checked
+                        break
             # Surface the supported decision topic without repeating an unsupported detail.
-            requirement = requirement.model_copy(update={"requirement": DECISIONS[key].title})
+            requirement = recovered or requirement.model_copy(update={"requirement": DECISIONS[key].title})
         grouped[identifier].append(requirement)
 
     requirements = []
@@ -167,6 +187,14 @@ def analyse_missing_decisions(
 
             # Source cues protect against a false Missing when extraction omitted a mention.
             citations = list(_mentions(sources, key, category.required_decisions))
+            grounded = [
+                classify_candidate(_assertion(category.category, citation), sources, requirement_id=identifier,
+                                   clarifications=clarifications, critical=decision.critical)
+                for citation in citations if explicit_source_assertion(key, citation.quote)
+            ]
+            if grounded:
+                requirements.append(_confirmed_or_unclear(grounded))
+                continue
             citations.extend(
                 CandidateQuote(source_id=answer.source_id, quote=answer.answer)
                 for answer in clarifications if answer.requirement_id == identifier

@@ -3,6 +3,11 @@
 import re
 from dataclasses import dataclass
 
+CONTENT_MATERIAL = (
+    r"(?:(?:all|the|our|product|brand|website|launch|marketing)\s+)*"
+    r"(?:copy|content|text|images|photos|photographs|graphics|logos|assets)\b"
+)
+
 
 @dataclass(frozen=True)
 class DecisionRule:
@@ -84,7 +89,7 @@ DECISIONS = {
         r"[$\u20b9\u20ac\u00a3]\s*\d",
     ),
     "responsibility_owner": rule(
-        "Project responsibilities", "Who will provide project inputs and approve the deliverables?",
+        "Project responsibilities", "Who will handle the work and give final approval?",
         "Who should own the responsibility in question?",
         r"\b(?:responsib\w*|approval|approves?|sign[s ]?off|owner|point of contact|"
         r"(?:client|team) (?:will|must) (?:provide|supply|review))\b",
@@ -92,8 +97,8 @@ DECISIONS = {
     "content_owner": rule(
         "Content ownership", "Who will supply the text, images, and other content needed for launch?",
         "Who should supply and approve the launch content?",
-        r"\b(?:content owner|(?:supply|provide|write|approve) (?:the )?(?:copy|content|text|images|photos)|"
-        r"(?:copy|content|images|photos) (?:provided|supplied|written) by)\b",
+        rf"\b(?:content owner|(?:supply|provide|write|approve)\s+{CONTENT_MATERIAL}|"
+        rf"{CONTENT_MATERIAL}\s+(?:(?:will|must) be )?(?:provided|supplied|written) by\b)",
     ),
     "acceptance_criteria": rule(
         "Acceptance criteria", "What checks or outcomes should determine acceptance?",
