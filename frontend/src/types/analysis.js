@@ -14,7 +14,7 @@ const categoryLabels = {
   acceptance_criteria: 'How we’ll know it’s done',
 };
 
-export const statusLabels = { confirmed: 'Agreed', unclear: 'Needs details', missing: 'Not provided' };
+export const statusLabels = { confirmed: 'Clear from your request', unclear: 'Needs more details', missing: 'Not provided' };
 export const reviewLabels = { pending: 'To check', verified: 'Checked', edited: 'Edited' };
 export const categoryLabel = (category) => categoryLabels[category] ?? category;
 export const characterCount = (text) => Array.from(text).length;

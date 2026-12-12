@@ -19,6 +19,7 @@ from ..services.llm_provider import (
 from ..services.refinement_service import refine_analysis
 from ..services.snapshot_integrity import SnapshotIntegrityError, SnapshotSigner
 from .errors import ANALYSIS_ERRORS, error_response
+from .request_limits import BudgetedProvider, RequestLimits, RequestThrottled
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +57,8 @@ class LimitedBodyRoute(APIRoute):
                 raise
             except SnapshotIntegrityError:
                 return error_response(400)
+            except RequestThrottled as exc:
+                return error_response(429, {"Retry-After": str(exc.retry_after)}, detail=(exc.code, str(exc)))
             except ProviderError as exc:
                 status, detail = PROVIDER_FAILURES.get(type(exc), (502, None))
                 logger.warning(
@@ -83,6 +86,17 @@ def get_provider() -> LLMProvider | None:
     return None
 
 
+request_limits = RequestLimits()
+
+
+def get_request_limits() -> RequestLimits:
+    return request_limits
+
+
+def client_host(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
 router = APIRouter(route_class=LimitedBodyRoute)
 
 
@@ -94,20 +108,28 @@ def health() -> dict[str, str]:
 @router.post("/analyze", response_model=Analysis, responses=ANALYSIS_ERRORS)
 async def analyze(
     request: AnalyzeRequest,
+    http_request: Request,
     settings: Annotated[Settings, Depends(get_settings)],
     provider: Annotated[LLMProvider | None, Depends(get_provider)],
+    limits: Annotated[RequestLimits, Depends(get_request_limits)],
 ) -> Analysis:
-    history = ClarificationHistory((prepare_original(request.request_text),))
-    analysis = await build_analysis(history, settings=settings, provider=provider)
-    return SnapshotSigner(settings).sign(analysis)
+    with limits.request(client_host(http_request), "analyze", request.model_dump_json(), settings):
+        history = ClarificationHistory((prepare_original(request.request_text),))
+        budgeted = BudgetedProvider(settings, limits, provider)
+        analysis = await build_analysis(history, settings=settings, provider=budgeted)
+        return SnapshotSigner(settings).sign(analysis)
 
 
 @router.post("/refine", response_model=Analysis, responses=ANALYSIS_ERRORS)
 async def refine(
     request: RefineRequest,
+    http_request: Request,
     settings: Annotated[Settings, Depends(get_settings)],
     provider: Annotated[LLMProvider | None, Depends(get_provider)],
+    limits: Annotated[RequestLimits, Depends(get_request_limits)],
 ) -> Analysis:
-    signer = SnapshotSigner(settings)
-    signer.verify(request.previous)
-    return signer.sign(await refine_analysis(request, settings=settings, provider=provider))
+    with limits.request(client_host(http_request), "refine", request.model_dump_json(), settings):
+        signer = SnapshotSigner(settings)
+        signer.verify(request.previous)
+        budgeted = BudgetedProvider(settings, limits, provider)
+        return signer.sign(await refine_analysis(request, settings=settings, provider=budgeted))

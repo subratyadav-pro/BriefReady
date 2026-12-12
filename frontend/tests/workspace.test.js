@@ -4,7 +4,8 @@ import test from 'node:test';
 import { createBriefReadyClient } from '../src/api/briefReadyClient.js';
 import { ANSWER_LIMIT, REQUEST_LIMIT, characterCount, evidenceSegments, inputError, linkedAnswers } from '../src/types/analysis.js';
 import { copyText, downloadText, inlineMarkdown, markdownBlocks } from '../src/types/output.js';
-import { clientBrief, clientChecklist, clientExplanation, clientQuestion, questionWhy } from '../src/types/clientCopy.js';
+import { clientBrief, clientExplanation, clientQuestion, questionWhy } from '../src/types/clientCopy.js';
+import { checklistEntries, checklistMarkdown, emptyChecklist, updateChecklist } from '../src/types/checklist.js';
 
 const fixture = JSON.parse(readFileSync(new URL('../src/data/demoBookshop.json', import.meta.url), 'utf8'));
 const signed = { ...fixture.initial, snapshot_token: 'a'.repeat(64) };
@@ -28,7 +29,7 @@ test('client summary and checklist use clear wording without changing the signed
   assert.match(summary, /day, month, and year/);
   assert.match(summary, /Customers must search the catalog and filter books by genre/);
   assert.doesNotMatch(summary, /decision:|the extraction flagged|critical blockers/i);
-  assert.ok(clientChecklist(signed).some(({ text }) => text.startsWith('Agreed: ')));
+  assert.ok(checklistEntries(signed, emptyChecklist).some(({ label }) => label === 'Clear from your request'));
   assert.equal(JSON.stringify(signed), before);
   const multiline = {
     ...signed,
@@ -36,6 +37,32 @@ test('client summary and checklist use clear wording without changing the signed
       ? { ...item, requirement: 'Show <art>\n# Gallery' } : item),
   };
   assert.ok(clientBrief(multiline).includes('Show &lt;art&gt; \\# Gallery'));
+});
+
+test('checklist edits, exclusions, additions and reset stay outside the signed snapshot', () => {
+  const before = JSON.stringify(signed);
+  const [first] = checklistEntries(signed, emptyChecklist);
+  const edited = updateChecklist(emptyChecklist, first.id, 'Deliver a bookshop & launch guide');
+  const added = updateChecklist(edited, null, 'Draft <notes>\n  with the team');
+  const editedList = checklistEntries(signed, added);
+  assert.match(checklistMarkdown(editedList), /Edited by you: Deliver a bookshop &amp; launch guide/);
+  assert.match(checklistMarkdown(editedList), /Added by you: Draft &lt;notes&gt; with the team/);
+  const local = editedList.find(({ label }) => label === 'Added by you');
+  const withoutLocal = updateChecklist(added, local.id, null);
+  const removed = updateChecklist(withoutLocal, first.id, null);
+  assert.ok(!checklistEntries(signed, removed).some(({ id }) => id === first.id || id === local.id));
+  assert.equal(checklistEntries(signed, emptyChecklist)[0].text, first.text);
+  assert.equal(updateChecklist(removed, null, '   '), removed);
+  assert.equal(JSON.stringify(signed), before);
+});
+
+test('local quota errors and duplicate submissions provide distinct retry guidance', async () => {
+  const clientFor = (code, delay) => createBriefReadyClient('', async () => Response.json({ error: { code } }, {
+    status: 429, headers: { 'Retry-After': String(delay) },
+  }));
+  await assert.rejects(clientFor('local_rate_limited', 86400).analyze('Example'), /request limit.*24 hours/);
+  await assert.rejects(clientFor('duplicate_submission', 1).analyze('Example'), /same request is already being checked/);
+  await assert.rejects(clientFor('rate_limited', 17).analyze('Example'), /17 seconds/);
 });
 
 test('request limits count Unicode code points and reject blank text', () => {

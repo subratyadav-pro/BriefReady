@@ -4,7 +4,7 @@ import { EmptyState, StatusBadge } from './WorkspaceUI.jsx';
 
 export default function ReadinessPanel({ readiness, requirements = [], previousScore, onBlocker }) {
   if (!readiness) return <aside className="panel readiness-panel" aria-labelledby="readiness-title">
-    <div className="panel-heading"><div><h2 id="readiness-title">How much is clear?</h2><p>See what’s agreed and what needs an answer.</p></div><span className="panel-symbol" aria-hidden="true">◴</span></div>
+    <div className="panel-heading"><div><h2 id="readiness-title">How much is clear?</h2><p>See what’s clear and what needs an answer.</p></div><span className="panel-symbol" aria-hidden="true">◴</span></div>
     <EmptyState title="Your progress will appear here">Check your request or try the example.</EmptyState>
   </aside>;
 
@@ -13,12 +13,18 @@ export default function ReadinessPanel({ readiness, requirements = [], previousS
   const blockers = blocker_ids.map((id) => requirements.find((item) => item.id === id)).filter(Boolean);
 
   return <aside className="panel readiness-panel" aria-labelledby="readiness-title">
-    <div className="panel-heading"><div><h2 id="readiness-title">How much is clear?</h2><p>See what’s agreed and what needs an answer.</p></div><span className="panel-symbol" aria-hidden="true">◴</span></div>
+    <div className="panel-heading"><div><h2 id="readiness-title">How much is clear?</h2><p>See what’s clear and what needs an answer.</p></div><span className="panel-symbol" aria-hidden="true">◴</span></div>
     <div className="readiness-summary">
-      <div className="score-ring" style={{ '--score': `${score ?? 0}%` }} aria-hidden="true"><div>{score === null ? '—' : `${score}%`}</div></div>
+      <div className="score-ring" style={{ '--score': `${score ?? 0}%` }}
+        {...(score === null ? { 'aria-hidden': true } : {
+          role: 'meter', 'aria-label': 'Project clarity score', 'aria-valuemin': 0, 'aria-valuemax': 100,
+          'aria-valuenow': score, 'aria-valuetext': `${score}% of relevant topics are clear`,
+        })}>
+        <div aria-hidden="true">{score === null ? '—' : `${score}%`}</div>
+      </div>
       <div>
-        <p className="score-caption">{score === null ? 'Nothing to score yet' : 'Details agreed'}</p>
-        <p className="muted">{resolved_categories} of {total_applicable_categories} topics agreed</p>
+        <p className="score-caption">{score === null ? 'Nothing to score yet' : 'Project topics that are clear'}</p>
+        <p className="muted">{resolved_categories} of {total_applicable_categories} relevant topics are clear</p>
         {difference !== null && <p className={`score-change${difference < 0 ? ' negative' : ''}`} aria-live="polite">
           {difference === 0 ? 'No change after your answers' : `${difference > 0 ? '+' : ''}${difference} points after your answers`}
         </p>}
@@ -37,6 +43,6 @@ export default function ReadinessPanel({ readiness, requirements = [], previousS
         ? <ul>{blockers.map((item) => <li key={item.id}><button type="button" onClick={() => onBlocker(item)}>{detailTitle(item)}<span aria-hidden="true">↗</span></button></li>)}</ul>
         : <p className="muted">Nothing urgent is holding up the plan.</p>}
     </div>
-    <p className="heuristic">The percentage shows how many project topics are agreed.</p>
+    <p className="heuristic">This score measures how clearly the project is defined. Client approval and project success are separate.</p>
   </aside>;
 }

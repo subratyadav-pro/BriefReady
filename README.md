@@ -168,6 +168,10 @@ Provider outages and invalid model output both return HTTP 502, with codes `prov
 
 A refinement containing only explicitly linked, unqualified dates or currency amounts for the deadline or budget is handled by the backend rules. Other answers go through the configured provider with their source history. When the upstream provider supplies a valid wait time for rate limiting or temporary unavailability, the API passes it through as `Retry-After`. Retrying still requires a user action.
 
+Analysis and refinement share a rolling per-client request limit (`RATE_LIMIT_CLIENT_PER_MINUTE`, default `30`). Each actual provider attempt, including a repair, also consumes the global rolling minute and 24-hour budgets (`RATE_LIMIT_PROVIDER_PER_MINUTE`, default `10`, and `RATE_LIMIT_PROVIDER_PER_DAY`, default `100`). Adjust those budgets to leave headroom under the selected provider project's limits. Local-only edits and supported date or budget answers use no provider budget. An identical in-flight submission from the same client is rejected. Local throttling uses `local_rate_limited` or `duplicate_submission` with HTTP 429 and `Retry-After` in seconds. The upstream 429 keeps `rate_limited`.
+
+These counters apply to one process and reset at restart. Use one backend worker and instance if these limits are the only shared quota protection. Multiple workers, other applications sharing the provider key, and deliberate client IP changes require shared or edge limits. Client identity comes from the ASGI connection. Keep Uvicorn forwarding restricted to explicitly trusted proxies and avoid trusting all forwarded IPs. Users behind one shared IP also share its allowance.
+
 ## Phase 1 local setup (Windows PowerShell)
 
 From the project root, start the API in one terminal:

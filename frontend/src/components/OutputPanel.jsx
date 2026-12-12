@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { clientBrief, clientChecklist } from '../types/clientCopy.js';
+import { clientBrief } from '../types/clientCopy.js';
 import { copyText, downloadText, inlineMarkdown, markdownBlocks } from '../types/output.js';
-import { EmptyState, StatusBadge } from './WorkspaceUI.jsx';
+import DeliverablesChecklist from './DeliverablesChecklist.jsx';
 
 function Inline({ text }) {
   return inlineMarkdown(text).map((part, index) => {
@@ -22,11 +22,10 @@ function MarkdownPreview({ text }) {
   })}</div>;
 }
 
-export default function OutputPanel({ analysis, draft, onDraft, onResetDraft, onRequirement }) {
+export default function OutputPanel({ analysis, draft, onDraft, onResetDraft, onRequirement, checklistDraft, setChecklistDraft }) {
   const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState('');
   const text = draft?.text ?? clientBrief(analysis);
-  const checklist = clientChecklist(analysis);
   async function copy(value, label) {
     try { await copyText(value); setNotice(`${label} copied.`); }
     catch { setNotice('Couldn’t copy automatically. Select the text and copy it yourself.'); }
@@ -52,19 +51,6 @@ export default function OutputPanel({ analysis, draft, onDraft, onResetDraft, on
     </div>
     {draft && <p className="quiet-note">Your edited summary is based on version {draft.revision}.{draft.revision !== analysis.revision && ` A newer version is available: ${analysis.revision}.`}</p>}
     {editing ? <textarea className="markdown-editor" rows={16} aria-label="Edit your project summary" value={text} onChange={(event) => onDraft(event.target.value)} /> : <MarkdownPreview text={text} />}
-    <div className="history checklist">
-      <div className="panel-heading"><div><h3>Checklist of what you’ll get</h3></div>
-        <button type="button" className="button button-small" disabled={!checklist.length}
-          onClick={() => copy(checklist.map((item) => `- ${item.text}`).join('\n'), 'Checklist')}>Copy checklist</button>
-      </div>
-      {checklist.length ? <ul>{checklist.map((item, index) => {
-        const requirement = analysis.requirements.find(({ id }) => id === item.requirement_id);
-        return <li key={`${item.requirement_id}-${index}`}>
-          <span>{item.text}</span>
-          {requirement && <div className="button-row"><StatusBadge status={requirement.status} />
-            <button type="button" className="button button-small" onClick={() => onRequirement(requirement)}>See project detail ↗</button></div>}
-        </li>;
-      })}</ul> : <EmptyState title="No checklist entries">We’ll list what you’ll get once it’s agreed.</EmptyState>}
-    </div>
+    <DeliverablesChecklist analysis={analysis} draft={checklistDraft} setDraft={setChecklistDraft} onRequirement={onRequirement} />
   </section>;
 }
