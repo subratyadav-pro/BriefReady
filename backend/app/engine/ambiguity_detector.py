@@ -117,6 +117,8 @@ def assess_ambiguity(
     clauses = [(span.source_id, enclosing_clause(sources[span.source_id], span)) for span in evidence]
     issues = []
     texts = [candidate.statement, *(clause for _, clause in clauses)]
+    if any(text.rstrip().endswith("?") for text in texts):
+        issues.append("The source asks a question and does not state a decision.")
     if any(VAGUE.search(text) or TENTATIVE.search(text) for text in texts):
         issues.append("The requirement or its evidence uses vague or tentative wording.")
     if any(INCOMPLETE.search(text) for text in texts):

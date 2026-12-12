@@ -11,7 +11,13 @@ class EvidenceValidationError(ValueError):
     """A quotation cannot be tied to its declared source."""
 
 
-CLAUSE_BREAK = re.compile(r"[;\r\n]+|(?<=[.!?])\s+")
+# A separately stated provider decision does not qualify the preceding capability.
+# Leave conditional or exclusion phrases in the same clause for the classifier.
+CLAUSE_BREAK = re.compile(
+    r"[;\r\n]+|(?<=[.!?])\s+|,\s+(?:but\s+)?"
+    r"(?=(?:the\s+)?(?:payment provider|payment gateway|checkout provider)\s+(?:is|remains)\b)",
+    re.IGNORECASE,
+)
 
 
 def index_sources(sources: Sequence[Source]) -> dict[str, Source]:

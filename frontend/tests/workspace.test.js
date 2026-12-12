@@ -20,6 +20,10 @@ test('client wording explains the specific missing information and gives a reaso
   assert.match(clientQuestion(question, { ...date, reason: 'There is an unresolved contradiction.' }), /dates may conflict/);
   const feature = { ...date, id: 'req-1', category: 'functional_features', requirement: 'Let customers save favorite books.' };
   assert.match(clientQuestion(question, feature), /Let customers save favorite books/);
+  const owner = { ...date, id: 'decision:content_owner', category: 'responsibilities_content',
+    evidence: [{ quote: 'Who will provide the product photos?' }] };
+  assert.match(clientQuestion(question, owner), /Who will send the photos or images/);
+  assert.match(clientExplanation(owner), /Who will send the photos or images/);
 });
 
 test('client summary and checklist use clear wording without changing the signed response', () => {
