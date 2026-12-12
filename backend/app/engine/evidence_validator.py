@@ -15,7 +15,8 @@ class EvidenceValidationError(ValueError):
 # Leave conditional or exclusion phrases in the same clause for the classifier.
 CLAUSE_BREAK = re.compile(
     r"[;\r\n]+|(?<=[.!?])\s+|,\s+(?:but\s+)?"
-    r"(?=(?:the\s+)?(?:payment provider|payment gateway|checkout provider)\s+(?:is|remains)\b)",
+    r"(?=(?:the\s+)?(?:payment (?:provider|gateway|processor|service)|checkout (?:provider|gateway))\s+"
+    r"(?:is|remains|TBD|undecided|to be decided)\b)",
     re.IGNORECASE,
 )
 

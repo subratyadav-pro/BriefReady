@@ -60,7 +60,7 @@ DECISIONS = {
     "payment_provider": rule(
         "Payment provider", "Which payment provider should the checkout use?",
         "Which payment provider should be used?",
-        r"\b(?:payment (?:provider|gateway|processor)|Stripe|PayPal|Razorpay|Adyen|Braintree|Square)\b",
+        r"\b(?:payment (?:provider|gateway|processor|service)|checkout (?:provider|gateway)|Stripe|PayPal|Razorpay|Adyen|Braintree|Square)\b",
         critical=True,
     ),
     "design_expectations": rule(
