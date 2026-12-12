@@ -4,6 +4,11 @@ import { clientExplanation, detailTitle } from '../types/clientCopy.js';
 import { EmptyState, ErrorNotice, StatusBadge } from './WorkspaceUI.jsx';
 
 const filters = ['all', 'confirmed', 'unclear', 'missing'];
+const groupTitles = {
+  confirmed: 'What we understood',
+  unclear: 'What needs more details',
+  missing: 'What you haven’t decided yet',
+};
 
 function RequirementEditor({ item, busy, onSave, onClose }) {
   const [text, setText] = useState(item.requirement);
@@ -54,8 +59,13 @@ export default function RequirementsPanel({ requirements, selectedId, onSelect, 
       </button>)}
     </div>
     <ErrorNotice message={error} />
-    <div className="requirement-list">
-      {visible.map((item) => {
+    <div className="requirement-groups">
+      {Object.entries(groupTitles).map(([key, title]) => {
+        const items = visible.filter((item) => item.status === key);
+        if (!items.length) return null;
+        return <section key={key} className="requirement-group" aria-labelledby={`review-${key}`}>
+          <h3 id={`review-${key}`}>{title} <span>{items.length}</span></h3>
+          <div className="requirement-list">{items.map((item) => {
         const active = selectedId === item.id;
         return <article className={`requirement-card${active ? ' is-selected' : ''}`} key={item.id}>
           <div className="requirement-heading">
@@ -65,7 +75,7 @@ export default function RequirementsPanel({ requirements, selectedId, onSelect, 
               <StatusBadge status={item.status} />
             </div>
           </div>
-          <h3>{detailTitle(item)}</h3>
+          <h4>{detailTitle(item)}</h4>
           <p className="requirement-reason">{clientExplanation(item)}</p>
           <div className="requirement-actions">
             <span className="muted review-label">{reviewLabels[item.review_status]}{item.origin === 'user' ? ' · Edited by you' : ''}</span>
@@ -79,6 +89,8 @@ export default function RequirementsPanel({ requirements, selectedId, onSelect, 
           </div>
           {editorId === item.id && <RequirementEditor key={item.id} item={item} busy={busy} onSave={onSave} onClose={() => setEditorId(null)} />}
         </article>;
+          })}</div>
+        </section>;
       })}
       {!visible.length && <EmptyState title="No details match">Try a different topic or filter.</EmptyState>}
     </div>

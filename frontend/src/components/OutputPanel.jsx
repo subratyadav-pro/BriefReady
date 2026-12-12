@@ -49,7 +49,7 @@ export default function OutputPanel({ analysis, draft, onDraft, onResetDraft, on
       </div>
       {draft && <button type="button" className="button button-quiet button-small" onClick={onResetDraft}>Use latest summary</button>}
     </div>
-    {draft && <p className="quiet-note">Your edited summary is based on version {draft.revision}.{draft.revision !== analysis.revision && ` A newer version is available: ${analysis.revision}.`}</p>}
+    {draft && <p className="quiet-note">Your edited summary is based on version {draft.revision}. Edits here are only for sharing.{draft.revision !== analysis.revision && ` A newer version is available: ${analysis.revision}.`}</p>}
     {editing ? <textarea className="markdown-editor" rows={16} aria-label="Edit your project summary" value={text} onChange={(event) => onDraft(event.target.value)} /> : <MarkdownPreview text={text} />}
     <DeliverablesChecklist analysis={analysis} draft={checklistDraft} setDraft={setChecklistDraft} onRequirement={onRequirement} />
   </section>;

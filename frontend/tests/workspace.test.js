@@ -6,9 +6,29 @@ import { ANSWER_LIMIT, REQUEST_LIMIT, characterCount, evidenceSegments, inputErr
 import { copyText, downloadText, inlineMarkdown, markdownBlocks } from '../src/types/output.js';
 import { clientBrief, clientExplanation, clientQuestion, questionWhy } from '../src/types/clientCopy.js';
 import { checklistEntries, checklistMarkdown, emptyChecklist, updateChecklist } from '../src/types/checklist.js';
+import { answersForReview, orderedQuestions, suggestedAnswers } from '../src/types/guidance.js';
 
 const fixture = JSON.parse(readFileSync(new URL('../src/data/demoBookshop.json', import.meta.url), 'utf8'));
 const signed = { ...fixture.initial, snapshot_token: 'a'.repeat(64) };
+
+test('guided questions put the project goal and scope before implementation blockers', () => {
+  const original = signed.questions.map(({ id }) => id);
+  const ordered = orderedQuestions(signed.questions);
+  assert.equal(ordered[0].requirement_id, 'decision:project_objective');
+  assert.equal(ordered[1].requirement_id, 'decision:scope');
+  assert.deepEqual(signed.questions.map(({ id }) => id), original);
+});
+
+test('only explicit and non-deferred drafts are included in the answer batch', () => {
+  const provider = signed.questions.find(({ requirement_id }) => requirement_id === 'decision:payment_provider');
+  const date = signed.questions.find(({ requirement_id }) => requirement_id === 'decision:delivery_deadline');
+  const [suggestion] = suggestedAnswers(provider, false);
+  assert.deepEqual(suggestedAnswers(provider, true), []);
+  assert.deepEqual(answersForReview([provider, date], {}, {}), []);
+  assert.deepEqual(answersForReview([provider, date], { [provider.id]: suggestion, [date.id]: '2027-01-15' }, {
+    [date.id]: 'undecided',
+  }), [{ question_id: provider.id, requirement_id: provider.requirement_id, answer: suggestion }]);
+});
 
 test('client wording explains the specific missing information and gives a reason', () => {
   const { requirements, questions } = fixture.initial;

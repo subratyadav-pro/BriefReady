@@ -5,8 +5,8 @@ import { markdownText } from './output.js';
 const copy = (original, title, ask, why, conflict) => ({ original, title, ask, why, conflict });
 
 const decisions = {
-  project_objective: copy('Project objective', 'Project goal', 'What should this project help you achieve?',
-    'Knowing the goal helps us choose work that will be useful to you.', 'Which goal should come first if we can only focus on one?'),
+  project_objective: copy('Project objective', 'Project goal', 'Who is this project for, and what should it help them do?',
+    'Knowing who will use it and what they need helps us plan the right work.', 'Which goal should come first if we can only focus on one?'),
   scope: copy('Scope boundaries', 'What to include', 'What should we include in the first version? Is anything off the list?',
     'A clear list helps avoid surprises about what will be built.', 'Which items should be in the first version, and which should wait?'),
   deliverables: copy('Deliverables', 'What you’ll receive', 'What should we hand over when the work is done?',
