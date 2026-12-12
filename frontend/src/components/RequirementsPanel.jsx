@@ -40,7 +40,7 @@ export default function RequirementsPanel({ requirements, selectedId, onSelect, 
     (status === 'all' || item.status === status) && (category === 'all' || item.category === category));
 
   return <section className="panel requirement-panel" aria-labelledby="requirements-title">
-    <div className="panel-heading"><div><h2 id="requirements-title" tabIndex={-1}>Project details</h2><p>See what’s agreed, what needs more detail, and where it came from.</p></div>
+    <div className="panel-heading"><div><h2 id="requirements-title" tabIndex={-1}>Project details</h2><p>See what’s clear, what needs more detail, and where it came from.</p></div>
       <label className="sr-only" htmlFor="category-filter">Filter by topic</label>
       <select id="category-filter" value={category} onChange={(event) => setCategory(event.target.value)}>
         <option value="all">All topics</option>
@@ -71,7 +71,7 @@ export default function RequirementsPanel({ requirements, selectedId, onSelect, 
             <span className="muted review-label">{reviewLabels[item.review_status]}{item.origin === 'user' ? ' · Edited by you' : ''}</span>
             <div className="button-row">
               {!demo && <button className="button button-quiet button-small" type="button" disabled={busy}
-                aria-expanded={editorId === item.id} onClick={() => setEditorId(editorId === item.id ? null : item.id)}>Edit</button>}
+                aria-label={`Edit ${detailTitle(item)}`} aria-expanded={editorId === item.id} onClick={() => setEditorId(editorId === item.id ? null : item.id)}>Edit</button>}
               <button className="button button-small" type="button" aria-pressed={active} onClick={() => onSelect(item, true)}>
                 {item.evidence.length ? 'See original words' : 'See request'} <span aria-hidden="true">↗</span>
               </button>

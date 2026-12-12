@@ -1,3 +1,9 @@
+export function markdownText(value) {
+  return value.trim().replace(/\s+/g, ' ')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/[\\`*_{}\[\]()#+!|~]/g, (char) => `\\${char}`);
+}
+
 export async function copyText(text, clipboard = globalThis.navigator?.clipboard) {
   if (!clipboard?.writeText) throw new Error('Clipboard unavailable.');
   await clipboard.writeText(text);

@@ -1,4 +1,5 @@
 import { categoryLabel, statusLabels } from './analysis.js';
+import { markdownText } from './output.js';
 
 // Presentation only. The signed decisions, evidence and questions stay unchanged.
 const copy = (original, title, ask, why, conflict) => ({ original, title, ask, why, conflict });
@@ -93,7 +94,7 @@ export function categoryExplanation(row, requirements) {
   if (row.resolved) return 'We have the details needed for this part.';
   const pending = requirements.filter((item) => item.category === row.category && item.status !== 'confirmed');
   return pending.length
-    ? `Still to agree on ${pending.map(detailTitle).join(', ')}.`
+    ? `Still need details about ${pending.map(detailTitle).join(', ')}.`
     : `We still need more information about ${categoryLabel(row.category).toLowerCase()}.`;
 }
 
@@ -120,10 +121,6 @@ const statements = {
   'No open clarification questions.': 'There are no more questions right now.',
 };
 
-const singleLine = (value) => value.trim().replace(/\s+/g, ' ');
-const markdownText = (value) => singleLine(value)
-  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-  .replace(/[\\`*_{}\[\]()#+!|~]/g, (char) => `\\${char}`);
 export function clientBrief(analysis) {
   const requirements = new Map(analysis.requirements.map((item) => [item.id, item]));
   const questions = new Map(analysis.questions.map((item) => [item.requirement_id, item]));
@@ -147,13 +144,4 @@ export function clientBrief(analysis) {
     }
     return line.slice(0, reference.index) + line.slice(reference.index + reference[0].length);
   }).join('\n');
-}
-
-export function clientChecklist(analysis) {
-  const requirements = new Map(analysis.requirements.map((item) => [item.id, item]));
-  return analysis.checklist.map((entry) => {
-    const item = requirements.get(entry.requirement_id);
-    if (!item) return entry;
-    return { ...entry, text: `${statusLabels[item.status]}: ${singleLine(detailTitle(item))}` };
-  });
 }

@@ -1,8 +1,10 @@
+import { statusLabels } from '../types/analysis.js';
+
 export function StatusBadge({ status }) {
   const labels = {
-    confirmed: 'Agreed', unclear: 'Needs details', missing: 'Not provided',
+    ...statusLabels,
     critical: 'Answer first', normal: 'Other question',
-    resolved: 'Agreed', open: 'Needs details', excluded: 'Doesn’t apply',
+    resolved: 'Clear', open: 'Needs more details', excluded: 'Doesn’t apply',
   };
   return <span className={`badge badge-${status}`}><span aria-hidden="true" />{labels[status]}</span>;
 }

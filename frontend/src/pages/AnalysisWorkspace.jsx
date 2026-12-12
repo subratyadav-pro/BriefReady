@@ -7,6 +7,7 @@ import ReadinessPanel from '../components/ReadinessPanel.jsx';
 import RequestForm from '../components/RequestForm.jsx';
 import RequirementsPanel from '../components/RequirementsPanel.jsx';
 import { EmptyState } from '../components/WorkspaceUI.jsx';
+import { emptyChecklist } from '../types/checklist.js';
 import demoFixture from '../data/demoBookshop.json';
 
 const tabs = [
@@ -29,6 +30,8 @@ export default function AnalysisWorkspace({ client = briefReadyClient }) {
   const [demoDrafts, setDemoDrafts] = useState({});
   const [liveBrief, setLiveBrief] = useState(null);
   const [demoBrief, setDemoBrief] = useState(null);
+  const [liveChecklist, setLiveChecklist] = useState(emptyChecklist);
+  const [demoChecklist, setDemoChecklist] = useState(emptyChecklist);
   const [livePreviousScore, setLivePreviousScore] = useState(null);
   const [tab, setTab] = useState('requirements');
   const [selectedId, setSelectedId] = useState(null);
@@ -85,6 +88,7 @@ export default function AnalysisWorkspace({ client = briefReadyClient }) {
       setDemoResult(demoFixture.initial);
       setDemoDrafts({});
       setDemoBrief(null);
+      setDemoChecklist(emptyChecklist);
       resetSelection(demoFixture.initial);
     } else {
       setText('');
@@ -92,6 +96,7 @@ export default function AnalysisWorkspace({ client = briefReadyClient }) {
       setLive(null);
       setLiveDrafts({});
       setLiveBrief(null);
+      setLiveChecklist(emptyChecklist);
       setLivePreviousScore(null);
       setErrors({});
       resetSelection(null);
@@ -126,6 +131,7 @@ export default function AnalysisWorkspace({ client = briefReadyClient }) {
       setLivePreviousScore(null);
       setLiveDrafts({});
       setLiveBrief(null);
+      setLiveChecklist(emptyChecklist);
       setErrors({});
       setTab('requirements');
       setSelectionVersion((version) => version + 1);
@@ -159,8 +165,7 @@ export default function AnalysisWorkspace({ client = briefReadyClient }) {
     }
   }
 
-  function focusEvidence(scrollOnDesktop = false) {
-    if (!scrollOnDesktop && !globalThis.matchMedia('(max-width: 820px)').matches) return;
+  function focusEvidence() {
     requestAnimationFrame(() => document.getElementById('evidence-viewer')?.focus());
   }
 
@@ -180,7 +185,7 @@ export default function AnalysisWorkspace({ client = briefReadyClient }) {
     setSelectionVersion((value) => value + 1);
     setSourceId(id);
     setSelectedId(requirementId);
-    focusEvidence(true);
+    focusEvidence();
   }
 
   return <>
@@ -199,7 +204,7 @@ export default function AnalysisWorkspace({ client = briefReadyClient }) {
         </div>
       </div>
     </header>
-    <main id="main-workspace" className="workspace">
+    <main id="main-workspace" className="workspace" tabIndex={-1}>
       <div className="workspace-heading">
         <div>
           <h1>{demo ? 'Bookshop example' : 'Plan your project'}</h1>
@@ -212,7 +217,7 @@ export default function AnalysisWorkspace({ client = briefReadyClient }) {
           </button>}
         </div>
       </div>
-      {demo && <p className="demo-banner"><strong>Example project</strong><span>Uses made-up details and answers. No internet connection needed.</span></p>}
+      {demo && <p className="demo-banner"><strong>Example project</strong><span>Uses made-up details and answers. Nothing is sent to the AI service.</span></p>}
       <p className="sr-only" role="status">{feedback}</p>
       <div className="workspace-grid">
         <div className="workspace-main">
@@ -234,6 +239,8 @@ export default function AnalysisWorkspace({ client = briefReadyClient }) {
               demo={demo ? demoFixture : null} onSource={openSource} />}
             {tab === 'brief' && <OutputPanel analysis={analysis} draft={localBrief}
               onDraft={(value) => setLocalBrief((old) => ({ text: value, revision: old?.revision ?? analysis.revision }))}
+              checklistDraft={demo ? demoChecklist : liveChecklist}
+              setChecklistDraft={demo ? setDemoChecklist : setLiveChecklist}
               onResetDraft={() => setLocalBrief(null)} onRequirement={selectRequirement} />}
           </> : <section className="panel no-analysis"><EmptyState title="No project plan yet">
             Check a request to see your project details, open questions, and summary.
