@@ -29,7 +29,7 @@ The [offline hosting build](deployment.md#deploy-the-offline-demonstration-on-ve
 1. Start the frontend and select **Try an example**. Point out the banner that says the bookshop detail and answers are made up. The example runs without any provider or backend connection.
 2. On the review screen, highlight the original words for payments, show what remains unclear, and explain why the payment service is a separate decision.
 3. In questions, select **Use example answer** for the delivery date, review it and update the plan. Show the new readiness, summary and checklist. Edit, copy and download them locally.
-4. The built-in example illustrates a delivery-date clarification. To demonstrate the two-sided conflict interaction offline, use the mock-only browser scenario in the private QA workspace. Run `E:\BriefReady.local-qa\run_qa.py` with the project's backend virtual environment, then open the timestamped `adaptive-conflict-desktop.png`, `adaptive-conflict-mobile.png`, and `adaptive-conflict-follow-up.png` screenshots. Label these as automated synthetic verification, not a live provider result or human feedback.
+4. The built-in example illustrates a delivery-date clarification. For an offline demonstration of the two-sided conflict interaction, use the team’s mock-only desktop, mobile, and follow-up screenshots. Label them as automated verification with synthetic data.
 
 ## Likely judge questions
 
