@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { briefReadyClient } from '../api/briefReadyClient.js';
+import { briefReadyClient, offlineDemoOnly } from '../api/briefReadyClient.js';
 import ClarificationsPanel from '../components/ClarificationsPanel.jsx';
 import EvidenceViewer from '../components/EvidenceViewer.jsx';
 import OutputPanel from '../components/OutputPanel.jsx';
@@ -83,6 +83,7 @@ export default function AnalysisWorkspace({ client = briefReadyClient }) {
 
   function enter(example) {
     if (pending.current) return;
+    if (offlineDemoOnly && !example) return;
     setStarted(true);
     setMode(example ? 'demo' : 'live');
     showStage(example || live ? 'requirements' : 'describe');
@@ -216,9 +217,9 @@ export default function AnalysisWorkspace({ client = briefReadyClient }) {
             title="Check the connection">
             <i className={`health-dot ${health}`} />{health === 'online' ? 'Ready to check requests' : health === 'offline' ? 'Can’t connect' : 'Checking connection'}
           </button>}
-          <button type="button" className="button button-small" onClick={() => enter(!demo)} disabled={busy}>
+          {!offlineDemoOnly && <button type="button" className="button button-small" onClick={() => enter(!demo)} disabled={busy}>
             {demo ? 'Back to my project' : 'Try an example'} <span aria-hidden="true">↗</span>
-          </button>
+          </button>}
         </div>}
       </div>
     </header>
@@ -281,6 +282,6 @@ export default function AnalysisWorkspace({ client = briefReadyClient }) {
           </details>}
         </div>
       </div>
-    </main> : <LandingPage onStart={() => enter(false)} onExample={() => enter(true)} />}
+    </main> : <LandingPage onStart={offlineDemoOnly ? undefined : () => enter(false)} onExample={() => enter(true)} />}
   </>;
 }

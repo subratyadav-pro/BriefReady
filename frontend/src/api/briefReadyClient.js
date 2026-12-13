@@ -1,3 +1,5 @@
+export const offlineDemoOnly = import.meta.env?.VITE_OFFLINE_DEMO === 'true';
+
 const apiBaseUrl = (import.meta.env?.VITE_API_BASE_URL?.trim() ||
   (import.meta.env?.DEV ? 'http://127.0.0.1:8000' : '')).replace(/\/+$/, '');
 const messages = {
@@ -27,6 +29,7 @@ function invalidResponse() {
 
 export function createBriefReadyClient(baseUrl = apiBaseUrl, fetchRequest = globalThis.fetch) {
   async function request(path, body) {
+    if (offlineDemoOnly) throw new Error('This offline example does not send project requests.');
     let response;
     try {
       response = await fetchRequest(`${baseUrl}${path}`, {

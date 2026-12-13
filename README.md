@@ -248,6 +248,7 @@ Test complete, incomplete, ambiguous and contradictory requests. Verify exact qu
 ## Deployment and demonstration
 
 - [Deployment guide](docs/deployment.md) covers Vercel, Render, the Free-tier setup, hosted verification and rollback.
+- For static hosting without Gemini access, set `VITE_OFFLINE_DEMO=true` and leave `VITE_API_BASE_URL` unset. The build offers only the labeled example.
 - [Hackathon demo and user guide](docs/demo.md) covers the live workflow and the offline fallback.
 
 ## Responsible design and limitations

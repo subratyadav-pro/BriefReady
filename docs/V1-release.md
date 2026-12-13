@@ -43,7 +43,21 @@ Exactly three actual calls went to Google Gemini `gemini-3.5-flash-lite` on merg
 
 There were zero false confirmations. The archive conflict showed two verified alternatives and stayed unclear. The independent upload became falsely unclear because the model conflated supporting the upload with unspecified file handling and access details. The library portal appeared twice, once as an objective and again as a deliverable. The refinement kept the analysis ID, incremented the revision and preserved original text, history and all five unrelated confirmed records. It updated the brief and retained the checklist without adding blockers, but left the target service unclear and readiness at 25%.
 
-The release correction keeps a direct transfer capability separate from a bounded list of unspecified implementation details, routes pure artifact statements to deliverables while preserving actual purposes, and applies a definite linked service choice over its prior open wording. Replaying the same captured candidates passed **13/13** labeled decisions with **17/17** exact spans, one portal record, **4/4** unrelated confirmed records preserved after deduplication, no new blockers, and **25% → 38%** readiness after refinement. This is offline evidence about the deterministic fixes. The corrected commit has no new live measurement.
+The release correction keeps a direct transfer capability separate from a bounded list of unspecified implementation details, routes pure artifact statements to deliverables while preserving actual purposes, and applies a definite linked service choice over its prior open wording. Replaying the same captured candidates passed **13/13** labeled decisions with **17/17** exact spans, one portal record, **4/4** unrelated confirmed records preserved after deduplication, no new blockers, and **25% → 38%** readiness after refinement. This replay measures the deterministic fixes against the earlier candidates.
+
+### Fresh live acceptance on the corrected engine
+
+The corrected candidate at `010e070b3b00d3a73617174fc643553ee90ff5a4` was subsequently verified locally with three new Gemini Free-tier requests using independently labeled synthetic cases. Repairs and retries were disabled. All three returned HTTP 200.
+
+| Case | Time | Precision | Recall | Decisions | Exact spans |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Conflicting exhibit exports and independent form upload | 8.390 s | 66.67% | 75% | 3/3 | 5/5 |
+| Workshop portal, independent actions and open delivery service | 3.724 s | 80% | 80% | 5/5 | 6/6 |
+| Linked mail relay clarification | 2.412 s | 60% | 60% | 5/5 | 6/6 |
+
+The conflict stayed unclear with two original choices. The independent upload stayed confirmed. The portal appeared once, and the delivery-service question named the missing choice. There were no false confirmations or false uncertainty classifications in the labeled outputs. The refined plan kept its analysis ID, advanced one revision, preserved the source and answer history and all four unrelated confirmed records, and closed the intended question. Readiness rose from 25% to 38%. The brief updated, and the unchanged deliverables checklist remained valid. Raw extraction missed some labeled facts. Deterministic checks and prior verified evidence helped produce the final results. Three requests cannot establish broader live reliability.
+
+The follow-up release preparation adds a static offline hosting build that hides live entry and rejects an API URL. The core intelligence engine used in the live acceptance is unchanged. Hosting authentication was unavailable for this verification, so there are no verified hosted URLs.
 
 ## Security and release limitations
 
@@ -52,7 +66,7 @@ The release correction keeps a direct transfer capability separate from a bounde
 - BriefReady keeps working requests in browser memory and does not persist a database or log request bodies. The provider's retention, data-use and regional terms still apply. Keep confidential texts out of the demonstration.
 - Local single-worker quota and duplicate counters reset on restart and do not protect paid or shared usage elsewhere. The hosted API has no account authentication. Provide only controlled access and use low provider limits. Public production requires a separate access and quota-control decision, a hosted security pass, and further evaluation of live quality.
 
-**Release posture.** The labeled offline example is suitable for a local hackathon presentation. A controlled hosted demonstration has a prepared configuration and still requires approved deployment, hosted checks and separately authorized live confirmation on the corrected release. Public production approval remains open.
+**Release posture.** The labeled offline example is suitable for a local hackathon presentation. Hosting can start with the offline build once the account owner signs in and connects the repository. A live hosted demonstration requires verified backend access controls, hosted acceptance and separate quota authorization. Public production remains open.
 
 ## Roadmap after V1
 
