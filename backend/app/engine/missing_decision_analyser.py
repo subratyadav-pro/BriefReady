@@ -14,6 +14,7 @@ from ..schemas.extraction import CandidateBasis, CandidateQuote, RequirementCand
 from .ambiguity_detector import ANSWER_RECONCILIATION_REASON, NEGATION, TENTATIVE, deadline_values
 from .decision_grounding import atomic_candidates, implementation_only_warning, independently_routed_action
 from .evidence_validator import decision_passages, enclosing_clause, index_sources, validate_evidence
+from .functional_groups import CORE_ID, group_core_decisions, is_core_id
 from .requirement_classifier import (
     DIRECT_SUPPORT_REASON, classify_candidate, classify_missing_decision,
 )
@@ -146,6 +147,7 @@ def analyse_missing_decisions(
     categories = category_rules(context if context is not None else infer_project_context(sources))
     slots = {rule.category: rule.required_decisions for rule in categories}
     grouped: dict[str, list[Requirement]] = defaultdict(list)
+    linked_core: dict[str, list[Requirement]] = defaultdict(list)
     linked_slots = {
         answer.source_id: answer.requirement_id.removeprefix(SLOT_PREFIX)
         for answer in clarifications if answer.requirement_id.startswith(SLOT_PREFIX)
@@ -179,7 +181,14 @@ def analyse_missing_decisions(
             if len(matching) == 1:
                 key = matching[0]
 
-        if key:
+        linked_ids = {f"{SLOT_PREFIX}{linked_slots.get(span.source_id, '')}" for span in evidence}
+        core_target = next(iter(linked_ids)) if len(linked_ids) == 1 else ""
+        answers_core = (is_core_id(core_target) and candidate.category == Category.FUNCTIONAL_FEATURES
+                        and action != "payment_functionality" and key != "payment_functionality")
+        if answers_core:
+            identifier = core_target
+            key = "core_functionality"
+        elif key:
             identifier = f"{SLOT_PREFIX}{key}"
         else:
             stable_key = _candidate_key(candidate)
@@ -221,13 +230,22 @@ def analyse_missing_decisions(
                         break
             # Surface the supported decision topic without repeating an unsupported detail.
             requirement = recovered or requirement.model_copy(update={"requirement": DECISIONS[key].title})
-        grouped[identifier].append(requirement)
+        (linked_core if answers_core else grouped)[identifier].append(requirement)
 
     requirements = []
     for category in categories:
         for key in category.required_decisions:
             decision = DECISIONS[key]
             identifier = f"{SLOT_PREFIX}{key}"
+            if identifier == CORE_ID and identifier in grouped:
+                for core_id, alternatives in group_core_decisions(grouped.pop(CORE_ID), source_index):
+                    linked = linked_core.pop(core_id, [])
+                    selected = _confirmed_or_unclear(linked or alternatives)
+                    requirements.append(selected.model_copy(update={"id": core_id}))
+                continue
+            if identifier == CORE_ID and identifier in linked_core:
+                requirements.append(_confirmed_or_unclear(linked_core.pop(identifier)))
+                continue
             if identifier in grouped:
                 requirements.append(_confirmed_or_unclear(grouped.pop(identifier)))
                 continue
@@ -240,7 +258,12 @@ def analyse_missing_decisions(
                 for citation in citations if explicit_source_assertion(key, citation.quote)
             ]
             if grounded:
-                requirements.append(_confirmed_or_unclear(grounded))
+                if identifier == CORE_ID:
+                    for core_id, alternatives in group_core_decisions(grounded, source_index):
+                        selected = _confirmed_or_unclear(linked_core.pop(core_id, []) or alternatives)
+                        requirements.append(selected.model_copy(update={"id": core_id}))
+                else:
+                    requirements.append(_confirmed_or_unclear(grounded))
                 continue
             citations.extend(
                 CandidateQuote(source_id=answer.source_id, quote=answer.answer)
@@ -266,4 +289,5 @@ def analyse_missing_decisions(
             ))
 
     requirements.extend(_confirmed_or_unclear(grouped[key]) for key in sorted(grouped))
+    requirements.extend(_confirmed_or_unclear(linked_core[key]) for key in sorted(linked_core))
     return DecisionAnalysis(tuple(requirements), categories)

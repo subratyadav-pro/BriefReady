@@ -12,6 +12,7 @@ from ..engine.ambiguity_detector import (
 )
 from ..engine.clarification_history import ClarificationHistory
 from ..engine.evidence_validator import index_sources, validate_evidence
+from ..engine.functional_groups import core_child_id, is_core_id
 from ..engine.missing_decision_analyser import SLOT_PREFIX, DecisionAnalysis, infer_project_context
 from ..engine.requirement_classifier import DIRECT_SUPPORT_REASON, OPPOSITE_STATEMENT_REASON, classify_candidate
 from ..schemas.analysis import Analysis, Clarification, Origin, Requirement, RequirementStatus, ReviewStatus
@@ -74,15 +75,57 @@ def _evidence_key(requirement: Requirement) -> tuple:
     return requirement.category, frozenset((span.source_id, span.start, span.end) for span in requirement.evidence)
 
 
-def _bind_previous_ids(current: Sequence[Requirement], previous: Sequence[Requirement]) -> dict[str, Requirement]:
+def _grounded_words(text: str) -> tuple[str, ...]:
+    return tuple(word for word in re.findall(r"\w+", text.casefold()) if word != "and")
+
+
+def _includes_claim(old: Requirement, item: Requirement) -> bool:
+    claim = " ".join(_grounded_words(item.requirement))
+    return bool(claim and f" {claim} " in f" {' '.join(_grounded_words(old.requirement))} ")
+
+
+def _same_core(old: Requirement, item: Requirement) -> bool:
+    return (
+        _includes_claim(old, item)
+        and any(prior.source_id == span.source_id and prior.start < span.end and span.start < prior.end
+                for prior in old.evidence for span in item.evidence)
+    )
+
+
+def _conflict(item: Requirement) -> bool:
+    return any(reason in item.reason for reason in (
+        CONTRADICTION_REASON, OPPOSITE_STATEMENT_REASON, ANSWER_RECONCILIATION_REASON,
+    ))
+
+
+def _bind_previous_ids(
+    current: Sequence[Requirement], previous: Sequence[Requirement], new_answers: Sequence[Clarification],
+) -> dict[str, Requirement]:
     """For supplemental requirements, reconcile unambiguous evidence-identical paraphrases."""
     by_evidence = defaultdict(list)
     for item in previous:
         if item.id.startswith("extracted:") and item.evidence:
             by_evidence[_evidence_key(item)].append(item.id)
     current_ids = {item.id for item in current}
+    prior_core = {item.id: item for item in previous if is_core_id(item.id) and item.evidence}
+    answer_sources = {answer.source_id: answer.requirement_id for answer in new_answers}
     renamed = {}
     for item in current:
+        if is_core_id(item.id):
+            matches = [identifier for identifier, prior in prior_core.items() if _same_core(prior, item)]
+            linked = any(answer_sources.get(span.source_id) == item.id for span in item.evidence)
+            if len(matches) == 1:
+                identifier = matches[0]
+            elif item.id in prior_core and not linked and item.status == RequirementStatus.CONFIRMED:
+                # An earlier source action can be discovered on a later pass. It
+                # cannot inherit the established ID of another confirmed action.
+                identifier = core_child_id(item.requirement)
+            else:
+                identifier = item.id
+            earlier = renamed.get(identifier)
+            if earlier is None or not _conflict(earlier):
+                renamed[identifier] = item.model_copy(update={"id": identifier})
+            continue
         matches = by_evidence.get(_evidence_key(item), [])
         if item.id.startswith("extracted:") and len(matches) == 1 and matches[0] not in current_ids:
             new_id = matches[0]
@@ -184,25 +227,24 @@ def _is_source_fallback(item: Requirement) -> bool:
     return bool(rule and item.status != RequirementStatus.CONFIRMED and item.requirement == rule.title)
 
 
-def _only_reinterprets_confirmed_evidence(old: Requirement, candidate: Requirement) -> bool:
-    if old.status != RequirementStatus.CONFIRMED or candidate.status != RequirementStatus.UNCLEAR:
+def _only_reinterprets_confirmed_evidence(
+    old: Requirement, candidate: Requirement, new_source_ids: frozenset[str],
+) -> bool:
+    if old.status != RequirementStatus.CONFIRMED:
         return False
-    if any(reason in candidate.reason for reason in (
-        CONTRADICTION_REASON, OPPOSITE_STATEMENT_REASON, ANSWER_RECONCILIATION_REASON,
-    )):
+    if _conflict(candidate):
         return False
-    return all(
-        any(prior.source_id == span.source_id and prior.start <= span.start and span.end <= prior.end
-            for prior in old.evidence)
-        for span in candidate.evidence
-    )
+    if candidate.status == RequirementStatus.CONFIRMED and candidate.requirement == old.requirement:
+        return True
+    return not any(span.source_id in new_source_ids for span in candidate.evidence)
 
 
 def _reconcile(
     previous: Sequence[Requirement], current: Sequence[Requirement],
     history: ClarificationHistory, new_answers: Sequence[Clarification],
 ) -> tuple[Requirement, ...]:
-    fresh = _bind_previous_ids(current, previous)
+    fresh = _bind_previous_ids(current, previous, new_answers)
+    new_source_ids = frozenset(answer.source_id for answer in new_answers)
     answers_by_id = defaultdict(list)
     for answer in new_answers:
         answers_by_id[answer.requirement_id].append(answer)
@@ -223,7 +265,7 @@ def _reconcile(
         elif (
             old.origin == Origin.USER or candidate is None or _is_source_fallback(candidate)
             or (prior_clarifications and prior_clarifications.isdisjoint(span.source_id for span in candidate.evidence))
-            or _only_reinterprets_confirmed_evidence(old, candidate)
+            or _only_reinterprets_confirmed_evidence(old, candidate, new_source_ids)
         ):
             item = _carry_forward(old, history)
         elif candidate.requirement == old.requirement and candidate.status == old.status:
@@ -239,8 +281,10 @@ def _carry_forward(old: Requirement, history: ClarificationHistory) -> Requireme
     if old.status != RequirementStatus.CONFIRMED:
         return old
     checked = _reclassify(old, old.requirement, history, _citations(old))
-    if checked.status == RequirementStatus.UNCLEAR:
-        return old.model_copy(update={"status": checked.status, "reason": checked.reason})
+    if checked.status == RequirementStatus.UNCLEAR and checked.reason != DIRECT_SUPPORT_REASON:
+        return old.model_copy(update={
+            "status": checked.status, "reason": checked.reason, "evidence": checked.evidence,
+        })
     return old
 
 

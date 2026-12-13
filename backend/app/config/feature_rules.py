@@ -16,6 +16,10 @@ FEATURE_ACTION = re.compile(
     r"(?:store|save|retain|persist)\s+[^.!?;]{1,60}\b(?:records|data|history)|"
     r"(?:generate|view|export|download)\s+[^.!?;]{0,45}\breports?)\b", re.I,
 )
+OTHER_ACTION = re.compile(
+    r"^(?:search|filter|upload|download|approve|track|book|register|manage|view|edit|"
+    r"submit|authorize|archive|export)\s+\S", re.I,
+)
 COMMITMENT_PREFIX = re.compile(
     r"^(?:(?:[\w -]{1,60}?)\s+(?:must|shall|will|can|need(?:s)? to|should be able to)\s+"
     r"(?:be able to\s+)?|require\s+[\w -]{1,60}?\s+to\s+)", re.I,
@@ -27,6 +31,9 @@ PAYMENT_ASSERTION = re.compile(
     r"(?:customers?|shoppers?|users?)\s+(?:must(?: be able to)?|can|should be able to)\s+pay\s+(?:online|by card)\b|"
     r"(?:online|card) payments?\s+(?:is|are)\s+required\b)", re.I,
 )
+CONDITIONAL_PREFIX = re.compile(r"^(?:if|unless|provided that|subject to)\b[^,;]{1,180},\s*", re.I)
+NONCOMMITTAL_PREFIX = re.compile(r"^(?:maybe|perhaps|possibly)\s+", re.I)
+TENTATIVE_MODAL = re.compile(r"^[\w -]{1,60}?\s+(?:might|could|may)\s+", re.I)
 PAYMENT_IMPLEMENTATION = r"(?:payment|checkout)\s+(?:provider|gateway|processor|service)"
 IMPLEMENTATION_SUBJECT = (
     r"(?:(?:authentication|login|log[ -]in|sign[ -]in)\s+(?:method|mechanism|provider|service)|"
@@ -54,11 +61,13 @@ def feature_directive(text: str) -> bool:
 
 def functional_decision(text: str) -> str | None:
     """Use the main action for routing and keep its qualifiers in the quote."""
+    text = CONDITIONAL_PREFIX.sub("", text, count=1)
     if PAYMENT_ASSERTION.match(text):
         return "payment_functionality"
     action = COMMITMENT_PREFIX.sub("", text, count=1)
+    action = TENTATIVE_MODAL.sub("", NONCOMMITTAL_PREFIX.sub("", action, count=1), count=1)
     action = re.sub(r"^(?:not|never|do not)\s+", "", action, flags=re.I)
-    if FEATURE_ACTION.match(action):
+    if FEATURE_ACTION.match(action) or OTHER_ACTION.match(action):
         return "core_functionality"
     return None
 

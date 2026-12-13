@@ -6,9 +6,11 @@ from collections.abc import Sequence
 from ..config.categories import Category
 from ..config.feature_rules import FEATURE_CONDITION, MOBILE_DELIVERABLE
 from ..schemas.analysis import Clarification, Origin, Requirement, RequirementStatus, ReviewStatus, Source
-from ..schemas.extraction import CandidateBasis, RequirementCandidate
+from ..schemas.extraction import CandidateBasis, CandidateQuote, RequirementCandidate
 from .ambiguity_detector import NEGATION, assess_ambiguity
-from .evidence_validator import decision_passages, enclosing_clause, index_sources, validate_evidence
+from .evidence_validator import (
+    decision_passages, enclosing_clause, index_sources, quoted_action_clause, shared_condition_quote, validate_evidence,
+)
 from .payment_decisions import conflicting_payment_evidence
 
 TOKEN = re.compile(r"\d+(?:[.,:/-]\d+)*|[^\W\d_]+(?:['’][^\W\d_]+)?|[<>=$\u20b9\u20ac\u00a3\u2264\u2265]", re.UNICODE)
@@ -26,18 +28,19 @@ def _contains(text: str, phrase: str) -> bool:
     return bool(phrase) and f" {phrase} " in f" {text} "
 
 
-def _has_opposite_statement(statement: str, sources: Sequence[Source]) -> bool:
+def _opposite_statements(statement: str, sources: Sequence[Source]) -> list[CandidateQuote]:
     negative = bool(NEGATION.search(statement))
     proposition = _words(NEGATION.sub("", statement)).removeprefix("do ")
     if len(proposition.split()) < 2:
-        return False
-    return any(
-        bool(NEGATION.search(clause)) != negative
-        and _contains(_words(NEGATION.sub("", clause)), proposition)
+        return []
+    return [
+        CandidateQuote(source_id=source.source_id, quote=clause.strip())
         for source in sources
         for start, end in decision_passages(source.text)
         for clause in (source.text[start:end],)
-    )
+        if bool(NEGATION.search(clause)) != negative
+        and _contains(_words(NEGATION.sub("", clause)), proposition)
+    ]
 
 
 def classify_candidate(
@@ -66,7 +69,7 @@ def classify_candidate(
         and bool(NEGATION.search(clause)) == negative
         and (not QUALIFIER.search(clause) or QUALIFIER.search(candidate.statement))
         for span in evidence
-        for clause in (enclosing_clause(source_index[span.source_id], span),)
+        for clause in (quoted_action_clause(source_index[span.source_id], span),)
     ):
         reasons.append(DIRECT_SUPPORT_REASON)
     if candidate.basis == CandidateBasis.INFERRED:
@@ -79,9 +82,19 @@ def classify_candidate(
     payment_conflict = []
     if requirement_id == "decision:payment_functionality":
         payment_conflict = conflicting_payment_evidence(sources)
-    if payment_conflict:
-        evidence = validate_evidence([*candidate.evidence, *payment_conflict], source_index)
-    if not assessment.conflicting and (payment_conflict or _has_opposite_statement(candidate.statement, sources)):
+    opposite = payment_conflict or (
+        _opposite_statements(candidate.statement, sources) if candidate.category == Category.FUNCTIONAL_FEATURES else []
+    )
+    shared_conditions = []
+    if candidate.category == Category.FUNCTIONAL_FEATURES:
+        shared_conditions = [
+            quote for span in evidence if (quote := shared_condition_quote(source_index[span.source_id], span))
+        ]
+    if opposite or shared_conditions:
+        evidence = validate_evidence([*candidate.evidence, *opposite, *shared_conditions], source_index)
+    if not assessment.conflicting and (opposite or (
+        candidate.category != Category.FUNCTIONAL_FEATURES and _opposite_statements(candidate.statement, sources)
+    )):
         reasons.append(OPPOSITE_STATEMENT_REASON)
 
     return Requirement(

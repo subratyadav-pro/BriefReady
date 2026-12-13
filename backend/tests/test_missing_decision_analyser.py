@@ -391,3 +391,51 @@ def test_only_distinct_integration_needs_make_the_generic_slot_applicable():
     generic = decisions(analyse_missing_decisions([], [restricted]))["decision:constraints_or_integrations"]
     assert generic.status == RequirementStatus.UNCLEAR
     assert [span.quote for span in generic.evidence] == ["The payment provider must meet EU data residency."]
+
+
+def test_same_category_features_keep_stable_ids_and_separate_statuses():
+    auth = "Staff must sign in unless the owner approves guest access."
+    export = "Export audit reports."
+    source = prepare_original(f"{auth} {export}")
+    candidates = [extracted(source, text, Category.FUNCTIONAL_FEATURES) for text in (auth, export)]
+    first = analyse_missing_decisions(candidates, [source])
+    reordered = analyse_missing_decisions(candidates[::-1], [source])
+    assert first.requirements == reordered.requirements
+    core = [item for item in first.requirements if item.category == Category.FUNCTIONAL_FEATURES]
+    assert [(item.requirement, item.status) for item in core] == [(auth, "unclear"), (export, "confirmed")]
+    assert len({item.id for item in core}) == 2
+
+
+@pytest.mark.parametrize(("request_text", "statuses"), [
+    ("Users must upload invoices, and the app must send approval notifications.", ["confirmed", "confirmed"]),
+    ("Users must sign in unless guest access is approved, and the app must export audit reports.", ["unclear", "confirmed"]),
+    ("If the trial is approved, users must sign in, and the app must export audit reports.", ["unclear", "unclear"]),
+    ("Users must sign in, and the app must export audit reports, both if approved.", ["unclear", "unclear"]),
+])
+def test_combined_extraction_keeps_local_and_shared_conditions_with_the_affected_actions(request_text, statuses):
+    source = prepare_original(request_text)
+    combined = extracted(source, request_text, Category.FUNCTIONAL_FEATURES)
+    result = analyse_missing_decisions([combined], [source])
+    core = [item for item in result.requirements if item.category == Category.FUNCTIONAL_FEATURES]
+    assert [item.status for item in core] == statuses
+    assert all(source.text[span.start:span.end] == span.quote for item in core for span in item.evidence)
+    if request_text.startswith("If"):
+        assert all(any("If the trial is approved" in span.quote for span in item.evidence) for item in core)
+    if "both if approved" in request_text:
+        assert all(any("both if approved" in span.quote for span in item.evidence) for item in core)
+
+
+def test_contradiction_quotes_both_sides_without_downgrading_an_independent_feature():
+    required, prohibited, independent = "Users must sign in.", "Users must not sign in.", "Export audit reports."
+    source = prepare_original(f"{required} {prohibited} {independent}")
+    result = analyse_missing_decisions([
+        extracted(source, required, Category.FUNCTIONAL_FEATURES),
+        extracted(source, independent, Category.FUNCTIONAL_FEATURES),
+    ], [source])
+    core = [item for item in result.requirements if item.category == Category.FUNCTIONAL_FEATURES]
+    assert [item.status for item in core] == ["unclear", "confirmed"]
+    assert {span.quote for span in core[0].evidence} == {required, prohibited}
+    from app.engine.clarification_question_generator import generate_clarification_questions
+    question = next(q for q in generate_clarification_questions(result.requirements) if q.requirement_id == core[0].id)
+    assert required in question.text and prohibited in question.text
+    assert "Which should we follow?" in question.text

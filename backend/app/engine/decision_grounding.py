@@ -4,10 +4,11 @@ from collections.abc import Mapping, Sequence
 import re
 
 from ..config.categories import Category
-from ..config.feature_rules import functional_decision, standalone_implementation_choice
+from ..config.feature_rules import FEATURE_CONDITION, functional_decision, standalone_implementation_choice
 from ..schemas.analysis import Evidence, Source
 from ..schemas.extraction import AmbiguityScope, CandidateQuote, RequirementCandidate
-from .evidence_validator import decision_passages
+from .ambiguity_detector import TENTATIVE, VAGUE
+from .evidence_validator import decision_passages, enclosing_clause, validate_evidence
 from .source_assertions import independently_stated_capability
 
 # Examine what the warning is about, regardless of the reported scope.
@@ -46,25 +47,47 @@ def atomic_candidates(
     candidate: RequirementCandidate, evidence: Sequence[Evidence], sources: Mapping[str, Source],
 ) -> list[RequirementCandidate]:
     """Separate an exact combined quote when it contains two distinct actions."""
-    if candidate.ambiguity or candidate.ambiguity_scope or candidate.potential_conflict:
+    if candidate.potential_conflict:
         return [candidate]
-    for span in evidence:
-        if candidate.statement.strip() != span.quote.strip():
-            continue
+    statement = candidate.statement.strip()
+    exact_combined = [span for span in evidence if statement == span.quote.strip()]
+    if exact_combined:
+        span = exact_combined[0]
         source = sources[span.source_id]
-        parts = [source.text[left:right].strip() for left, right in decision_passages(source.text)
-                 if span.start <= left < right <= span.end]
-        if len(parts) == 2 and {functional_decision(part) for part in parts} == {
-            "core_functionality", "payment_functionality",
-        }:
-            return [
-                candidate.model_copy(update={
-                    "category": Category.FUNCTIONAL_FEATURES, "statement": part,
-                    "evidence": [CandidateQuote(source_id=span.source_id, quote=part)],
-                })
-                for part in parts
-            ]
-    return [candidate]
+        quotes = [CandidateQuote(source_id=span.source_id, quote=source.text[left:right].strip())
+                  for left, right in decision_passages(source.text) if span.start <= left < right <= span.end]
+    else:
+        quotes = [quote for quote in candidate.evidence if quote.quote in statement]
+        if len(quotes) < 2 or " ".join(" ".join(q.quote.split()) for q in quotes) != " ".join(statement.split()):
+            return [candidate]
+    if len(quotes) < 2 or any(not functional_decision(quote.quote) for quote in quotes):
+        return [candidate]
+
+    # Keep warnings on every part unless the source isolates the uncertainty to
+    # a particular action. Exact source conditions are checked again afterwards.
+    warned = set()
+    if candidate.ambiguity or candidate.ambiguity_scope:
+        warning_words = set(re.findall(r"\w+", (candidate.ambiguity or "").casefold())) - {
+            "a", "an", "the", "is", "are", "and", "if", "must", "can", "should", "will", "not",
+        }
+        mentioned = set()
+        for quote in quotes:
+            if warning_words.intersection(re.findall(r"\w+", quote.quote.casefold())):
+                mentioned.add(quote.quote)
+            if any(pattern.search(enclosing_clause(sources[span.source_id], span))
+                   for span in validate_evidence([quote], sources)
+                   for pattern in (FEATURE_CONDITION, TENTATIVE, VAGUE)):
+                warned.add(quote.quote)
+        if not mentioned or not mentioned <= warned:
+            warned.clear()
+    return [
+        candidate.model_copy(update={
+            "category": Category.FUNCTIONAL_FEATURES, "statement": quote.quote, "evidence": [quote],
+            "ambiguity": candidate.ambiguity if not warned or quote.quote in warned else None,
+            "ambiguity_scope": candidate.ambiguity_scope if not warned or quote.quote in warned else None,
+        })
+        for quote in quotes
+    ]
 
 
 def implementation_only_warning(

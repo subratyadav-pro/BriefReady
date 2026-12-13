@@ -62,6 +62,9 @@ export function detailTitle(item) {
 }
 
 export function clientQuestion(question, item) {
+  if (item && hasConflict(item) && question.text.startsWith('We found two conflicting instructions.')) {
+    return question.text;
+  }
   const subject = topic(item);
   if (!subject) return question.text;
   return askAbout(item, subject);

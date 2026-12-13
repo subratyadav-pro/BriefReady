@@ -4,6 +4,7 @@ from collections import defaultdict
 
 from ..config.decision_rules import DECISIONS
 from ..schemas.analysis import CategoryReadiness, Readiness, Requirement, RequirementStatus, readiness_percentage
+from .functional_groups import CORE_CHILD_PREFIX, CORE_ID
 from .missing_decision_analyser import SLOT_PREFIX, DecisionAnalysis
 
 
@@ -11,17 +12,22 @@ def calculate_readiness(decisions: DecisionAnalysis) -> Readiness:
     by_id: dict[str, list[Requirement]] = defaultdict(list)
     for requirement in decisions.requirements:
         by_id[requirement.id].append(requirement)
+    isolated_core = [item for item in decisions.requirements if item.id.startswith(CORE_CHILD_PREFIX)]
 
     rows = []
     for rule in decisions.categories:
         pending = []
         for key in rule.required_decisions:
-            matches = by_id.get(f"{SLOT_PREFIX}{key}", [])
+            identifier = f"{SLOT_PREFIX}{key}"
+            matches = by_id.get(identifier, [])
             if (
                 not matches
                 or any(item.category != rule.category or item.status != RequirementStatus.CONFIRMED
                        for item in matches)
                 or len({" ".join(item.requirement.casefold().split()) for item in matches}) > 1
+                or (identifier == CORE_ID and any(
+                    item.category != rule.category or item.status != RequirementStatus.CONFIRMED for item in isolated_core
+                ))
             ):
                 title = DECISIONS[key].title if key in DECISIONS else key
                 pending.append(title)
