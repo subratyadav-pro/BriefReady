@@ -4,10 +4,10 @@ from collections.abc import Mapping, Sequence
 import re
 
 from ..config.categories import Category
-from ..config.feature_rules import FEATURE_CONDITION, functional_decision, standalone_implementation_choice
+from ..config.feature_rules import COMMITMENT_PREFIX, FEATURE_CONDITION, functional_decision, standalone_implementation_choice
 from ..schemas.analysis import Evidence, Source
 from ..schemas.extraction import AmbiguityScope, CandidateQuote, RequirementCandidate
-from .ambiguity_detector import TENTATIVE, VAGUE
+from .ambiguity_detector import NEGATION, TENTATIVE, VAGUE
 from .evidence_validator import decision_passages, enclosing_clause, validate_evidence
 from .source_assertions import independently_stated_capability
 
@@ -33,6 +33,33 @@ ACTION_DETAIL = re.compile(
     r"\b(?:refunds?|partial payments?|minimum|maximum|limits?|approval|approve|guests?|"
     r"frequency|schedule|recipients?|audience|timing|expiry|expiration)\b", re.I,
 )
+FILE_TRANSFER = re.compile(r"^(upload|download|export)\s+\S", re.I)
+OPEN_DETAILS = re.compile(
+    r"^(?:the\s+)?(.+?)\s+(?:is|are|remains?)\s+(?:unspecified|undecided|not specified|not yet decided)\.?$", re.I,
+)
+RESTRICTED_TRANSFER = re.compile(r"\b(?:only|except|before|after|provided|until|when)\b", re.I)
+
+
+def _separate_transfer_details(warning: str, passages: Sequence[str]) -> bool:
+    """Recognize an open list of file handling details alongside a direct transfer instruction."""
+    details = OPEN_DETAILS.fullmatch(warning.strip())
+    if details is None:
+        return False
+    members = re.split(r"\s*,\s*(?:and\s+)?|\s+and\s+", details[1], flags=re.I)
+    for passage in passages:
+        action = FILE_TRANSFER.match(COMMITMENT_PREFIX.sub("", passage, count=1))
+        if action is None or any(pattern.search(passage) for pattern in (
+            FEATURE_CONDITION, NEGATION, TENTATIVE, VAGUE, RESTRICTED_TRANSFER,
+        )):
+            continue
+        verb = action[1]
+        implementation = re.compile(
+            rf"(?:file (?:format|type)s?|(?:(?:{verb}|file)\s+)?destination|"
+            rf"(?:user|{verb}) roles?(?: (?:allowed|permitted|authorized) to {verb}(?: [\w-]+){{0,12}})?)", re.I,
+        )
+        if all(implementation.fullmatch(detail.strip()) for detail in members):
+            return True
+    return False
 
 
 def independently_routed_action(statement: str, passages: Sequence[str]) -> str | None:
@@ -98,6 +125,8 @@ def implementation_only_warning(
     subject = DETAIL_SUBJECTS.get(key)
     if subject is None or CAPABILITY_WARNING.search(warning) or ACTION_DETAIL.search(warning):
         return False
+    if key == "core_functionality" and not candidate.potential_conflict and _separate_transfer_details(warning, passages):
+        return True
     if not any(independently_stated_capability(key, passage) for passage in passages):
         return False
     # A mislabelled or omitted scope needs positive evidence about the warning's subject.

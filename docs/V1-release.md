@@ -1,0 +1,59 @@
+# BriefReady V1 release assessment
+
+V1 freezes the intake, analysis, evidence review, clarification and project brief workflow. The `release/v1.0` branch is for controlled demonstration and hosted acceptance checks. See the [deployment runbook](deployment.md) and [demo and user guide](demo.md).
+
+## Original proposal compliance
+
+The references below use the original `BriefReady.pptx`, the supplied problem statement, and the checked-in [PRD](BriefReady_PRD.docx) and [SRS](BriefReady_SRS.docx). The original deck and problem statement were read in place. A matching original PDF was unavailable in the repository, private QA workspace and checked user document locations, so PDF-specific page references are unverified. Existing evidence comes from independently labeled synthetic tests, offline browser runs, captured response replays and a three-call live diagnostic. Human participant testing was outside this verification.
+
+| Original promise and reference | Implementation | Observed verification and limitation |
+| --- | --- | --- |
+| 1. Request input and text processing, PPT 4–6, SRS FR-01 | `RequestForm.jsx`, `input_processor.py`, `schemas/requests.py` | Input, blank and size limits, exact source text, loading and recovery passed API and browser checks. |
+| 2. Requirement extraction, PPT 4–6 and 8, FR-02 | `llm_provider.py`, `requirement_extractor.py`, `prompts/extraction.txt` | Mock and replay gates passed. All three live baseline requests returned structured output. Extraction precision and recall varied by case. |
+| 3. Confirmed, Unclear and Missing, PPT 6 and 8, FR-05 | `requirement_classifier.py`, `RequirementsPanel.jsx` | Offline classifier, adversarial/ambiguous cases and browser status filters passed. Live baseline had two false uncertainty decisions in the initial and revised outputs combined. |
+| 4. Verify original quotations, PPT 6 and 8, FR-03 | `evidence_validator.py`, `schemas/analysis.py` | Fabrication and wrong-source responses fail validation. All 18 live response spans matched exactly. Code-point offsets remain traceable to source text. |
+| 5. Flag ambiguity, PPT 6 and 8, FR-04 | `ambiguity_detector.py`, `decision_grounding.py`, `conflict_reconciliation.py` | Conditional and tentative wording, split contradictions and separate implementation choices tested. Unfamiliar language can need human clarification. |
+| 6. Identify missing decisions, PPT 5–6, FR-06 | `missing_decision_analyser.py`, `categories.py` | Commerce and non-commerce cases checked applicability and exposed gaps without asserting new client facts. Gap relevance depends on the supported context rules. |
+| 7. Structured project brief, PPT 4–6, FR-09 | `brief_generator.py`, `OutputPanel.jsx` | Confirmed and unresolved sections, linked IDs and brief update after refinement verified. Review before using as a statement of work. |
+| 8. Deliverables checklist, PPT 4–6, FR-09 | `brief_generator.py`, `DeliverablesChecklist.jsx` | Browser checks verified generation, editing, reset, copy and Markdown download. Local edits do not alter signed snapshots. |
+| 9. Prioritized clarification questions, PPT 5–6, FR-07 | `clarification_question_generator.py`, `guidance.js`, `ClarificationsPanel.jsx` | Browser and API checks verified guided and all-question views, review, conflict options, a contextual follow-up, and the specific notification-service question. |
+| 10. Editable and copyable output, PPT 5–6, FR-10/12 | `RequirementsPanel.jsx`, `OutputPanel.jsx`, `ClarificationsPanel.jsx`, `output.js` | Edits, clipboard contents, separate copy actions, and Markdown downloads verified in Chromium. Clipboard permissions and browser support can vary. |
+| Innovation 1. Interactive evidence traceability, PPT 6, FR-03 | `EvidenceViewer.jsx`, `types/analysis.js` | Browser checks highlighted exact Unicode and multiline quotations, including repeated evidence. Exact matching verifies origin and wording. |
+| Innovation 2. Explainable readiness, PPT 6, FR-08 | `readiness_calculator.py`, `ReadinessPanel.jsx` | Recomputed applicable/resolved category counts, blockers and separate decision progress. A verified replay moved from **25% to 38%** on a linked answer. |
+| Innovation 3. Interactive clarification, PPT 6, FR-11 | `refinement_service.py`, `clarification_history.py`, `snapshot_integrity.py` | Original source, signed revision, earlier answers and unrelated evidence preserved. Chromium verifies side-by-side conflict choices. The fresh live baseline retained evidence and history but failed to resolve one service; the exact captured response passes after correction. |
+
+The problem statement's one-input, editable brief workflow is covered by the browser tests. Accessibility checks cover keyboard navigation, visible focus, accessible labels, status text and responsive Chromium layouts. Comprehensive assistive-technology and cross-browser testing remains open. The original proposed surveys, interviews and before/after business impact remain unverified.
+
+## V1 specification notes
+
+- The browser presents four stages wrapping the analysis and review operations shown in PPT slide 5. The provider proposes candidates and warnings. The backend generates missing decisions, questions, readiness and documents with deterministic rules.
+- The registered API routes are `POST /api/analyze`, `POST /api/refine` and `GET /api/health` as in PPT slide 7 and SRS §5. FastAPI exposes `/docs` and `/openapi.json`. A successful response carries a signed `Analysis` with Unicode code-point spans, original and clarification sources, brief, checklist, readiness and review status. Missing decisions use an empty evidence list as specified by the SRS data contract.
+- For refinement, send the full previous response and its `snapshot_token`. Optional priority edits and explicit conflict resolutions are documented in the [README API overview](../README.md#api-overview). Dates, budget and some conflict choices can be handled locally. The readiness formula remains resolved applicable categories divided by all applicable categories.
+- V1 supports priority labels, local brief/checklist edits, Markdown download and an offline example. It has no project database. Restart persistence refers to signed snapshot verification with the same key. A page refresh clears active project drafts and snapshots from the workspace.
+
+## Live diagnostic and verified fixes
+
+Exactly three actual calls went to Google Gemini `gemini-3.5-flash-lite` on merged baseline `1b9fd69fe930414ac712fbb2eac187b1d64ec071`. All used synthetic input with one attempt and no retries or repairs. Precision counts matching candidates and recall counts covered labeled source facts. Decision results also require the expected evidence and distinct decision IDs.
+
+| Case | HTTP | Time | Precision | Recall | Decisions | Exact final spans |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Contradictory archive instructions | 200 | 2.170 s | 75.00% | 75.00% | 2/3 | 5/5 |
+| Independent library portal | 200 | 1.952 s | 80.00% | 80.00% | 5/5 | 6/6 |
+| Linked notification-service refinement | 200 | 3.307 s | 66.67% | 80.00% | 4/5 | 7/7 |
+
+There were zero false confirmations. The archive conflict showed two verified alternatives and stayed unclear. The independent upload became falsely unclear because the model conflated supporting the upload with unspecified file handling and access details. The library portal appeared twice, once as an objective and again as a deliverable. The refinement kept the analysis ID, incremented the revision and preserved original text, history and all five unrelated confirmed records. It updated the brief and retained the checklist without adding blockers, but left the target service unclear and readiness at 25%.
+
+The release correction keeps a direct transfer capability separate from a bounded list of unspecified implementation details, routes pure artifact statements to deliverables while preserving actual purposes, and applies a definite linked service choice over its prior open wording. Replaying the same captured candidates passed **13/13** labeled decisions with **17/17** exact spans, one portal record, **4/4** unrelated confirmed records preserved after deduplication, no new blockers, and **25% → 38%** readiness after refinement. This is offline evidence about the deterministic fixes. The corrected commit has no new live measurement.
+
+## Security and release limitations
+
+- Production requires exact HTTPS CORS origins and a persistent signing secret. Hosted frontend builds use an explicit HTTPS API origin. Secrets stay on the server and QA checks credentials, safe rendering, invalid bodies, fabricated evidence, duplicate requests and tampered snapshots.
+- The engine treats client messages and provider candidates as untrusted data. Unverified output can fail the request, and exact quotes do not guarantee a correct interpretation. Some ambiguous multi-clause requests still need manual review.
+- BriefReady keeps working requests in browser memory and does not persist a database or log request bodies. The provider's retention, data-use and regional terms still apply. Keep confidential texts out of the demonstration.
+- Local single-worker quota and duplicate counters reset on restart and do not protect paid or shared usage elsewhere. The hosted API has no account authentication. Provide only controlled access and use low provider limits. Public production requires a separate access and quota-control decision, a hosted security pass, and further evaluation of live quality.
+
+**Release posture.** The labeled offline example is suitable for a local hackathon presentation. A controlled hosted demonstration has a prepared configuration and still requires approved deployment, hosted checks and separately authorized live confirmation on the corrected release. Public production approval remains open.
+
+## Roadmap after V1
+
+Keep optional work off `release/v1.0`. Future milestones include readiness explanations and dependency/risk views, revision comparison and history, approved scope changes, additional deterministic document formats, project export/import and local persistence, project templates and accessibility improvements, and a fuller workspace that preserves the beginner flow. Each milestone retains its own QA, documentation, release and approval gates. This roadmap does not change the V1 feature freeze.

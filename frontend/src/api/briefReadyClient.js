@@ -1,4 +1,5 @@
-const apiBaseUrl = (import.meta.env?.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '');
+const apiBaseUrl = (import.meta.env?.VITE_API_BASE_URL?.trim() ||
+  (import.meta.env?.DEV ? 'http://127.0.0.1:8000' : '')).replace(/\/+$/, '');
 const messages = {
   invalid_snapshot: 'We can’t reopen this version. Copy anything you want to keep, then check your request again.',
   body_too_large: 'There’s too much text to check at once. Try shortening your request or answer.',

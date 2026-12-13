@@ -57,14 +57,15 @@ def independently_stated_capability(key: str | None, passage: str) -> bool:
 
 
 DELIVERY_VERB = re.compile(r"^(?:build|create|develop)\s+", re.I)
+ARTIFACT_END = re.compile(r"\b(?:website|web site|online store|mobile app(?:lication)?|web app|dashboard|portal)[.!]?\s*$", re.I)
 
 
-def equivalent_deliverable(statement: str, passages: Sequence[str]) -> str | None:
-    """Recognize an artifact mislabeled as a capability using its exact source object."""
+def equivalent_deliverable(statement: str, passages: Sequence[str], *, artifact_only: bool = False) -> str | None:
+    """Recognize a mislabeled artifact using the same source object and wording."""
     def artifact(text: str) -> str:
         return " ".join(DELIVERY_VERB.sub("", text.strip()).casefold().split()).rstrip(".!")
 
-    if not DELIVERY_VERB.match(statement):
+    if not DELIVERY_VERB.match(statement) or (artifact_only and not ARTIFACT_END.search(statement)):
         return None
     return next((passage for passage in passages if explicit_source_assertion("deliverables", passage)
                  and artifact(passage) == artifact(statement)), None)

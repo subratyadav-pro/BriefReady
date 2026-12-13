@@ -1,0 +1,36 @@
+services:
+  - type: web
+    name: briefready-api
+    runtime: python
+    branch: release/v1.0
+    plan: free
+    rootDir: backend
+    autoDeployTrigger: "off"
+    buildCommand: python -m pip install -r requirements.txt
+    startCommand: python -m uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1 --no-proxy-headers --no-access-log
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.10
+      - key: BRIEFREADY_ENV
+        value: production
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: SNAPSHOT_SIGNING_KEY
+        sync: false
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: LLM_MODEL
+        value: gemini-3.5-flash-lite
+      - key: LLM_TIMEOUT_SECONDS
+        value: "30"
+      - key: LLM_MAX_ATTEMPTS
+        value: "1"
+      - key: RATE_LIMIT_CLIENT_PER_MINUTE
+        value: "8"
+      - key: RATE_LIMIT_PROVIDER_PER_MINUTE
+        value: "3"
+      - key: RATE_LIMIT_PROVIDER_PER_DAY
+        value: "12"

@@ -4,7 +4,7 @@
 
 An AI-assisted, evidence-based project requirement analysis platform that helps freelancers, student teams and small development teams turn informal client requests into structured, actionable project briefs.
 
-> **Project status:** Phase 8 adds the frontend workspace for analysis, source evidence, readiness, clarifications, and editable outputs. Team SYNTAX — SRM Institute of Science and Technology.
+**V1 release candidate.** BriefReady is a four-stage planning workspace by Team SYNTAX at SRM Institute of Science and Technology. See the [release assessment](docs/V1-release.md) for actual local and live verification and the remaining hosted checks.
 
 ## The problem
 
@@ -12,7 +12,7 @@ Clients often describe projects through emails, chat messages or informal discus
 
 BriefReady identifies what is confirmed, what is unclear, what is missing and which source evidence supports each extracted requirement. It helps people clarify decisions before development rather than guessing what a client wants.
 
-## Planned MVP features
+## V1 features
 
 - Paste an informal project request and analyze its requirements.
 - Classify requirements as **Confirmed**, **Unclear** or **Missing**.
@@ -20,8 +20,10 @@ BriefReady identifies what is confirmed, what is unclear, what is missing and wh
 - Identify relevant missing decisions and critical blockers.
 - Generate a structured project brief, deliverables checklist and prioritized clarification questions.
 - Calculate an explainable project readiness score.
+- Show separate decision progress and let users set a priority for each requirement.
+- Suggest contextual questions and show both original instructions when a conflict can be verified.
 - Review and edit outputs, enter client answers and reanalyze while preserving source history.
-- Copy the updated brief, checklist and questions.
+- Copy the updated brief, checklist and questions. Download the brief and checklist as Markdown.
 
 ### Three core innovations
 
@@ -67,14 +69,14 @@ A category is resolved only when its applicable required decisions are confirmed
 
 ## Technology stack
 
-| Layer | Proposed technology |
+| Layer | Technology |
 | --- | --- |
 | Frontend | React, Vite, Tailwind CSS, React state, Fetch API |
 | Backend | Python 3.12, FastAPI, Pydantic, Uvicorn |
-| Intelligence | LLM for semantic extraction, ambiguity and gap analysis; Python regex and rules for verification, classification and scoring |
+| Intelligence | LLM-proposed candidates and warnings, with Python rules for source verification, classification, gaps, questions and scoring |
 | Data | Browser working state and stateless REST requests; no permanent database for MVP |
-| Testing | pytest and frontend/end-to-end smoke tests (proposed) |
-| Deployment | Vercel (frontend), Render (backend) |
+| Testing | pytest, Node test runner, isolated API tests and Chromium browser checks |
+| Hosting configuration | Vercel frontend and single-worker Render backend |
 
 The extractor supports Gemini and OpenAI structured outputs. The environment example selects Gemini 3.5 Flash-Lite, which Google lists on the Gemini Developer API Free tier. The provider is injectable and automated tests run offline.
 
@@ -92,7 +94,7 @@ flowchart LR
 
 The LLM proposes candidates; the backend validates the schema and evidence, determines classification, calculates readiness and constructs the structured outputs. The frontend displays validated results and allows human review. The backend must treat pasted text as untrusted data.
 
-## Proposed repository structure
+## Repository structure
 
 ```text
 BriefReady/
@@ -178,14 +180,20 @@ Analysis and refinement share a rolling per-client request limit (`RATE_LIMIT_CL
 
 These counters apply to one process and reset at restart. Use one backend worker and instance if these limits are the only shared quota protection. Multiple workers, other applications sharing the provider key, and deliberate client IP changes require shared or edge limits. Client identity comes from the ASGI connection. Keep Uvicorn forwarding restricted to explicitly trusted proxies and avoid trusting all forwarded IPs. Users behind one shared IP also share its allowance.
 
-## Phase 1 local setup (Windows PowerShell)
+## Local installation
 
-From the project root, start the API in one terminal:
+Use Python 3.12, Node.js 24 and npm. From the repository root, install the backend in one terminal.
 
 ```powershell
 cd backend
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+```
+
+For live analysis, set `GEMINI_API_KEY` in the backend `.env` using your existing eligible project. Start the API from `backend/`.
+
+```powershell
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
@@ -193,53 +201,13 @@ From the project root, start the frontend in a second terminal:
 
 ```powershell
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
-Open <http://127.0.0.1:5173> and select **Check backend connection**. Both services use local defaults. Copy the relevant `.env.example` to `.env` if you need to override them.
+Open <http://127.0.0.1:5173>. Choose **Start planning my project** for live analysis or **Try an example** for the labeled offline bookshop walkthrough. The example requires only the frontend. Use the [local API docs](http://127.0.0.1:8000/docs) and [health endpoint](http://127.0.0.1:8000/api/health) to check the backend.
 
-From `backend/`, run `.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider tests` to check the health endpoint and CORS.
-
-## Planned setup for the full MVP
-
-Prerequisites: Git, Python 3.12, a Node.js version supported by the selected Vite release, npm and credentials for the chosen LLM provider. The following commands assume the proposed folder layout, dependency manifests and environment examples have been created. They are not verified against an existing implementation.
-
-### Backend — Windows PowerShell
-
-From the repository root:
-
-```powershell
-cd backend
-py -3.12 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-Copy-Item .env.example .env
-```
-
-Fill the backend `.env` with the selected provider settings, then start the server:
-
-```powershell
-python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
-```
-
-On macOS/Linux, create the environment with `python3.12 -m venv .venv` and activate with `source .venv/bin/activate`; use `cp .env.example .env`.
-
-Planned API docs: <http://127.0.0.1:8000/docs>\
-Health endpoint: <http://127.0.0.1:8000/api/health>
-
-### Frontend — second terminal
-
-From the repository root:
-
-```powershell
-cd frontend
-npm install
-Copy-Item .env.example .env
-npm run dev
-```
-
-On macOS/Linux, replace `Copy-Item` with `cp`. The planned local frontend address is <http://localhost:5173> (Vite default; check terminal output).
+On macOS or Linux, use `python3.12 -m venv .venv` and `.venv/bin/python` in place of the Windows Python paths. Copy the environment example only if no local `.env` exists.
 
 ### Environment variables
 
@@ -251,7 +219,8 @@ LLM_MODEL=gemini-3.5-flash-lite
 GEMINI_API_KEY=
 LLM_TIMEOUT_SECONDS=30
 LLM_MAX_ATTEMPTS=2
-ALLOWED_ORIGINS=http://localhost:5173
+BRIEFREADY_ENV=local
+ALLOWED_ORIGINS=http://127.0.0.1:5173,http://localhost:5173
 ```
 
 Frontend `.env.example`:
@@ -260,7 +229,7 @@ Frontend `.env.example`:
 VITE_API_BASE_URL=http://127.0.0.1:8000
 ```
 
-Copy `backend/.env.example` to `backend/.env` for local overrides, or set the variables in the backend process environment. Set `GEMINI_API_KEY` for Gemini. Existing Gemini setups can also use `LLM_API_KEY`. For OpenAI, set `LLM_PROVIDER=openai`, `LLM_MODEL=gpt-4o-mini`, and `LLM_API_KEY`. `LLM_TIMEOUT_SECONDS` is the total deadline for extraction and its optional repair, capped at 45 seconds. Never put the LLM key in frontend code or a `VITE_` variable; keep `.env`, `.venv`, `node_modules`, caches and build output out of Git. Commit only sanitized `.env.example` files.
+The backend reads its local `.env` or process environment. For local OpenAI use, set `LLM_PROVIDER=openai`, `LLM_MODEL` and `LLM_API_KEY`. `LLM_TIMEOUT_SECONDS` bounds extraction and its optional repair to at most 45 seconds. Never put provider credentials or a signing key in a `VITE_` variable. See the [production environment variables](docs/deployment.md#backend-environment-variables) for hosting.
 
 ## Testing and evaluation
 
@@ -268,19 +237,18 @@ Run `npm test` and `npm run build` from `frontend/`. Start the Vite app and sele
 
 The live workspace uses the configured backend. It keeps the last successful signed snapshot and answer drafts in browser memory when a refinement fails. Local Markdown edits are separate from that snapshot. Refreshing the page clears the active workspace.
 
-From `backend/`, once tests and dependencies are implemented:
+From `backend/`, run the provider-mocked regression tests:
 
 ```powershell
-python -m pytest
+python -m pytest -q -p no:cacheprovider
 ```
 
 Test complete, incomplete, ambiguous and contradictory requests. Verify exact quotations, classification, gap relevance, prioritized questions, zero-denominator readiness, blockers at high scores, Unicode offsets, conflicting answers, provider failures and UI copy/refinement behavior. Use a mock provider for deterministic tests and the selected live provider for integration tests. Record actual evaluation results; do not invent accuracy or performance statistics.
 
-## Deployment plan
+## Deployment and demonstration
 
-- Build and deploy the frontend on Vercel using the `frontend/` root; set `VITE_API_BASE_URL` to the deployed backend URL.
-- Deploy the backend on Render using the `backend/` root; configure dependencies, provider credentials and allowed frontend origin. Proposed start command: `uvicorn app.main:app --host 0.0.0.0 --port $PORT` (shell syntax for Render).
-- Verify HTTPS, CORS, health, analysis and refinement using anonymized test requests. Hosting availability and provider configuration must be verified during implementation.
+- [Deployment guide](docs/deployment.md) covers Vercel, Render, the Free-tier setup, hosted verification and rollback.
+- [Hackathon demo and user guide](docs/demo.md) covers the live workflow and the offline fallback.
 
 ## Responsible design and limitations
 
@@ -318,7 +286,7 @@ Both members contribute to research, evaluation, documentation and the final dem
 - [Product Requirements Document (PRD)](docs/BriefReady_PRD.docx) — vision, scope, priorities, user experience, evaluation and roadmap.
 - [Software Requirements Specification (SRS)](docs/BriefReady_SRS.docx) — functional and non-functional requirements, modules, data/API contracts and acceptance tests.
 
-These documents are planning drafts derived from the team's BriefReady presentation. The proposed category registry, model/provider selection, input limits, test targets and configuration must be reviewed by the team.
+The PRD and SRS are the original planning references. The [V1 release assessment and compliance matrix](docs/V1-release.md) records the implemented behavior, verification, differences from the original specifications and work deferred beyond V1.
 
 ## License
 

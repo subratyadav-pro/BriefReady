@@ -199,8 +199,8 @@ def analyse_missing_decisions(
         if facet and any(candidate.statement.strip() == text and requirement_facet(text) == facet for text in cited):
             candidate = candidate.model_copy(update={"category": Category.CONSTRAINTS_INTEGRATIONS})
             action = "constraints_or_integrations"
-        if candidate.category == Category.FUNCTIONAL_FEATURES and action is None:
-            deliverable = equivalent_deliverable(candidate.statement, cited)
+        if candidate.category in (Category.FUNCTIONAL_FEATURES, Category.OBJECTIVE_SCOPE) and action is None:
+            deliverable = equivalent_deliverable(candidate.statement, cited, artifact_only=candidate.category == Category.OBJECTIVE_SCOPE)
             if deliverable:
                 # The fallback deliverable and the mislabeled candidate are the same source decision.
                 candidate = candidate.model_copy(update={"category": Category.DELIVERABLES, "statement": deliverable})

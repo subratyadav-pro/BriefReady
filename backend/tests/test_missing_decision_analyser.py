@@ -493,3 +493,32 @@ def test_quality_targets_and_dependencies_are_separate_from_features_and_deadlin
     assert indexed[facts[0]].id == details(analyse_missing_decisions(candidates[:1], [source]))[facts[0]].id
     row = next(row for row in calculate_readiness(first).categories if row.category == "constraints_integrations")
     assert row.applicable and not row.resolved
+
+
+@pytest.mark.parametrize(("text", "warning", "status"), [
+    ("Upload signed permit forms.", "The file type and upload destination are undecided.", "confirmed"),
+    ("Archivists must export approved logs.", "The file format and export roles are unspecified.", "confirmed"),
+    ("Visitors must upload photos if the trial proceeds.", "The file format is unspecified.", "unclear"),
+    ("Upload documents.", "Whether document upload is required is undecided.", "unclear"),
+    ("Only administrators must upload audit notes.", "The file format and upload destination are unspecified.", "unclear"),
+])
+def test_transfer_details_do_not_override_the_capability_scope(text, warning, status):
+    source = prepare_original(text)
+    item = extracted(source, text, Category.FUNCTIONAL_FEATURES, ambiguity=warning, ambiguity_scope="decision")
+    requirements = analyse_missing_decisions([item], [source]).requirements
+    match = next(entry for entry in requirements if entry.requirement == text)
+    assert match.status == status and match.evidence[0].quote == text
+
+
+def test_only_a_pure_artifact_is_rerouted_from_project_purpose():
+    artifact = "Build a repairs portal."
+    purpose = "Build a dashboard to reduce reporting delays."
+    source = prepare_original(f"{artifact} {purpose}")
+    result = analyse_missing_decisions([
+        extracted(source, artifact, Category.OBJECTIVE_SCOPE),
+        extracted(source, purpose, Category.OBJECTIVE_SCOPE),
+    ], [source])
+    matches = [item for item in result.requirements if item.requirement in (artifact, purpose)]
+    assert [(item.category, item.requirement) for item in matches] == [
+        (Category.OBJECTIVE_SCOPE, purpose), (Category.DELIVERABLES, artifact),
+    ]

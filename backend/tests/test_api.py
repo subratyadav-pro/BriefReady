@@ -363,6 +363,35 @@ def test_scope_priority_is_signed_and_editable_without_reclassifying_or_consumin
     assert response.status_code == 400 and response.json()["error"]["code"] == "invalid_snapshot"
 
 
+@pytest.mark.parametrize(("answer", "expected"), [
+    ("Use the campus mail relay as the notification delivery service.", "confirmed"),
+    ("Use any relay as the notification delivery service.", "unclear"),
+    ("Use the campus mail relay as the notification delivery service if approved.", "unclear"),
+    ("Use SQLite as the database.", "unclear"),
+])
+def test_refinement_selects_only_a_definite_linked_implementation_choice(monkeypatch, offline_provider, answer, expected):
+    quote = "The notification delivery service is undecided."
+
+    async def complete(*, source_data, **kwargs):
+        sources = json.loads(source_data)["sources"]
+        offline_provider.calls.append(sources)
+        return json.dumps({"candidates": [{
+            "category": "constraints_integrations", "statement": quote, "basis": "explicit",
+            "evidence": [{"source_id": source["source_id"], "quote": source["text"]} for source in sources],
+            "ambiguity": None, "ambiguity_scope": "implementation", "potential_conflict": None,
+        }]})
+
+    monkeypatch.setattr(offline_provider, "complete", complete)
+    first = analyze(quote)
+    key = "decision:constraints_or_integrations"
+    question = next(item for item in first.questions if item.requirement_id == key)
+    updated = snapshot(refine(first, answers=[{"requirement_id": key, "question_id": question.id, "answer": answer}]))
+    entry = next(item for item in updated.requirements if item.id == key)
+    assert entry.status == expected and updated.sources[0] == first.sources[0]
+    if expected == "confirmed":
+        assert entry.requirement == answer and [span.quote for span in entry.evidence] == [answer]
+
+
 @pytest.mark.parametrize("priority", ["favorite", {"value": "must_have", "source": "request"}])
 def test_client_cannot_assert_request_provenance_in_priority_edit(priority):
     first = analyze("Build a portfolio website.")
