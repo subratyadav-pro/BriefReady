@@ -25,6 +25,13 @@ def test_rejects_invalid_span_or_reference(analysis_payload, changes):
         Analysis.model_validate(analysis_payload)
 
 
+@pytest.mark.parametrize("field", ["start", "end"])
+def test_exact_evidence_requires_both_offsets(analysis_payload, field):
+    del analysis_payload["requirements"][0]["evidence"][0][field]
+    with pytest.raises(ValidationError):
+        Analysis.model_validate(analysis_payload)
+
+
 def test_repeated_quote_can_point_to_second_occurrence(sample_requests):
     text = sample_requests["unicode-repeated-quote"]
     start = text.rindex("Stripe")

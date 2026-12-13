@@ -51,6 +51,14 @@ def decision_passages(text: str):
         yield left, right
 
 
+def scoped_decision_passages(text: str):
+    """Yield verbatim action ranges and their shared source qualifications."""
+    for left, right, shared_start, shared_end in _decision_regions(text):
+        leading = CONDITIONAL_PREFIX.match(text[shared_start:right].lstrip()) if shared_start is not None else None
+        trailing = SHARED_TRAILER.search(text[left:shared_end]) if shared_end is not None else None
+        yield left, right, tuple(condition[0].strip() for condition in (leading, trailing) if condition)
+
+
 def index_sources(sources: Sequence[Source]) -> dict[str, Source]:
     indexed = {source.source_id: source for source in sources}
     if len(indexed) != len(sources):
@@ -101,14 +109,10 @@ def quoted_action_clause(source: Source, span: Evidence) -> str:
     return enclosing_clause(source, span)
 
 
-def shared_condition_quote(source: Source, span: Evidence) -> CandidateQuote | None:
-    """Return a shared condition's exact wording when the action omits it."""
-    for left, right, shared_start, shared_end in _decision_regions(source.text):
-        if not left <= span.start < right:
-            continue
-        leading = CONDITIONAL_PREFIX.match(source.text[shared_start:right].lstrip()) if shared_start is not None else None
-        trailing = SHARED_TRAILER.search(source.text[left:shared_end]) if shared_end is not None else None
-        for condition in (leading, trailing):
-            if condition and condition[0].strip() not in span.quote:
-                return CandidateQuote(source_id=source.source_id, quote=condition[0].strip())
-    return None
+def shared_condition_quotes(source: Source, span: Evidence) -> list[CandidateQuote]:
+    """Return each shared condition's exact wording when the action omits it."""
+    for left, right, conditions in scoped_decision_passages(source.text):
+        if left <= span.start < right:
+            return [CandidateQuote(source_id=source.source_id, quote=condition)
+                    for condition in conditions if condition not in span.quote]
+    return []

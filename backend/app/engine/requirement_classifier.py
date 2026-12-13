@@ -8,8 +8,9 @@ from ..config.feature_rules import FEATURE_CONDITION, MOBILE_DELIVERABLE
 from ..schemas.analysis import Clarification, Origin, Requirement, RequirementStatus, ReviewStatus, Source
 from ..schemas.extraction import CandidateBasis, CandidateQuote, RequirementCandidate
 from .ambiguity_detector import NEGATION, assess_ambiguity
+from .conflict_reconciliation import opposing_source_quotes
 from .evidence_validator import (
-    decision_passages, enclosing_clause, index_sources, quoted_action_clause, shared_condition_quote, validate_evidence,
+    decision_passages, enclosing_clause, index_sources, quoted_action_clause, shared_condition_quotes, validate_evidence,
 )
 from .payment_decisions import conflicting_payment_evidence
 
@@ -55,9 +56,8 @@ def classify_candidate(
     """Classify using direct evidence and conservative, explainable checks."""
     source_index = index_sources(sources)
     evidence = validate_evidence(candidate.evidence, source_index)
-    linked_sources = frozenset(
-        answer.source_id for answer in clarifications if answer.requirement_id == requirement_id
-    )
+    clarification_links = {answer.source_id: answer.requirement_id for answer in clarifications}
+    linked_sources = frozenset(identifier for identifier, target in clarification_links.items() if target == requirement_id)
     assessment = assess_ambiguity(candidate, evidence, source_index, linked_sources)
     reasons = list(assessment.issues)
     statement = _words(candidate.statement)
@@ -81,14 +81,17 @@ def classify_candidate(
             reasons.append("The requirement depends on a condition that is still open.")
     payment_conflict = []
     if requirement_id == "decision:payment_functionality":
-        payment_conflict = conflicting_payment_evidence(sources)
+        payment_conflict = conflicting_payment_evidence([
+            source for source in sources if clarification_links.get(source.source_id, requirement_id) == requirement_id
+        ])
     opposite = payment_conflict or (
-        _opposite_statements(candidate.statement, sources) if candidate.category == Category.FUNCTIONAL_FEATURES else []
+        opposing_source_quotes(candidate, evidence, source_index, clarification_links)
+        if candidate.category == Category.FUNCTIONAL_FEATURES else []
     )
     shared_conditions = []
     if candidate.category == Category.FUNCTIONAL_FEATURES:
         shared_conditions = [
-            quote for span in evidence if (quote := shared_condition_quote(source_index[span.source_id], span))
+            quote for span in evidence for quote in shared_condition_quotes(source_index[span.source_id], span)
         ]
     if opposite or shared_conditions:
         evidence = validate_evidence([*candidate.evidence, *opposite, *shared_conditions], source_index)

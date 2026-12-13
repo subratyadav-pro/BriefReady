@@ -439,3 +439,33 @@ def test_contradiction_quotes_both_sides_without_downgrading_an_independent_feat
     question = next(q for q in generate_clarification_questions(result.requirements) if q.requirement_id == core[0].id)
     assert required in question.text and prohibited in question.text
     assert "Which should we follow?" in question.text
+
+
+def test_conflict_question_selects_the_opposing_pair_when_there_are_extra_citations():
+    positive, negative, context = (
+        "Editors must archive approved reports.", "Editors must not archive approved reports.",
+        "The regional office opens at nine.",
+    )
+    source = prepare_original(f"{positive} {negative} {context}")
+    item = extracted(source, positive, Category.FUNCTIONAL_FEATURES, potential_conflict="The archive instructions differ.",
+                     evidence=[{"source_id": source.source_id, "quote": line} for line in (context, positive, negative)])
+    result = analyse_missing_decisions([item], [source])
+    conflict = decisions(result)["decision:core_functionality"]
+    from app.engine.clarification_question_generator import generate_clarification_questions
+    question = next(q for q in generate_clarification_questions(result.requirements) if q.requirement_id == conflict.id)
+    assert positive in question.text and negative in question.text
+    assert context not in question.text
+
+
+def test_relabelled_deliverable_does_not_absorb_a_real_feature():
+    text = "Build a project dashboard. Users must export reports from the dashboard."
+    source = prepare_original(text)
+    artifact = extracted(source, "Build a project dashboard.", Category.FUNCTIONAL_FEATURES,
+                         statement="Create a project dashboard.")
+    feature = extracted(source, "Users must export reports from the dashboard.", Category.FUNCTIONAL_FEATURES)
+    result = analyse_missing_decisions([artifact, feature], [source])
+    confirmed = {(row.category, row.requirement) for row in result.requirements if row.status == "confirmed"}
+    assert confirmed == {
+        (Category.DELIVERABLES, "Build a project dashboard."),
+        (Category.FUNCTIONAL_FEATURES, feature.statement),
+    }

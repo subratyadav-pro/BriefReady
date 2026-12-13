@@ -6,7 +6,9 @@ from pydantic import ValidationError
 
 from app.config.settings import Settings
 from app.engine.input_processor import prepare_clarification, prepare_original
-from app.engine.requirement_extractor import extract_requirements
+from app.engine.requirement_extractor import extract_requirements, parse_candidates
+from app.engine.conflict_reconciliation import UNVERIFIED_CONFLICT_WARNING
+from app.schemas.analysis import Clarification
 from app.schemas.extraction import CandidateBasis
 from app.services.llm_provider import (
     InvalidProviderOutput,
@@ -155,3 +157,90 @@ def test_provider_errors_do_not_trigger_repair(error):
     with pytest.raises(error):
         extract([prepare_original("Build a site.")], provider)
     assert len(provider.calls) == 1
+
+
+def action(source_id, text, *, flag=True, **fields):
+    return candidate(source_id, text, category="functional_features", statement=text, ambiguity=None,
+                     potential_conflict="The instructions may conflict." if flag else None) | fields
+
+
+@pytest.mark.parametrize(("positive", "negative"), [
+    ("Staff must archive issued permits.", "Staff must not archive issued permits."),
+    ("If the office opens, staff must archive issued permits.", "If the office opens, staff must not archive issued permits."),
+    ("Upload signed forms.", "Do not upload signed forms."),
+])
+def test_reconciles_only_opposing_verified_instructions(positive, negative):
+    source_id = "source"
+    unrelated = "Generate usage reports."
+    parsed = parse_candidates(result(action(source_id, positive), action(source_id, negative, flag=False),
+                                     action(source_id, unrelated, flag=False)),
+                              {source_id: f"{positive}\n{negative} {unrelated}"})
+    assert [quote.quote for quote in parsed.candidates[0].evidence] == [positive, negative]
+    assert parsed.candidates[0].potential_conflict
+    assert [quote.quote for quote in parsed.candidates[2].evidence] == [unrelated]
+
+
+@pytest.mark.parametrize(("first", "second"), [
+    ("Staff must archive issued permits.", "Visitors must not archive issued permits."),
+    ("Staff must archive issued permits.", "Staff must not archive draft permits."),
+    ("Staff must archive issued permits if signed.", "Staff must not archive issued permits if not signed."),
+    ("Staff must archive issued permits unless sealed.", "Staff must not archive issued permits."),
+])
+def test_verified_but_unpaired_candidates_remain_provisional(first, second):
+    rows = parse_candidates(result(action("source", first), action("source", second)),
+                            {"source": f"{first} {second}"}).candidates
+    assert all(row.potential_conflict is None and row.ambiguity == UNVERIFIED_CONFLICT_WARNING for row in rows)
+    assert [[quote.quote for quote in row.evidence] for row in rows] == [[first], [second]]
+
+
+def test_shared_condition_is_used_to_pair_actions_without_changing_citations():
+    condition = "If the branch opens,"
+    positive, negative = "staff must archive issued permits", "staff must not archive issued permits."
+    text = f"{condition} {positive}, and {negative}"
+    full_positive = f"{condition} {positive}"
+    rows = parse_candidates(result(action("source", full_positive), action("source", negative)),
+                            {"source": text}).candidates
+    assert [quote.quote for quote in rows[0].evidence] == [full_positive, negative]
+
+
+def test_an_exact_opposing_actor_action_can_be_recovered_despite_model_category_drift():
+    positive, negative = "Staff must archive issued permits.", "Staff must not archive issued permits."
+    rows = parse_candidates(result(action("source", positive), action("source", negative, category="design_ux")),
+                            {"source": f"{positive} {negative}"}).candidates
+    assert all(row.potential_conflict and len(row.evidence) == 2 for row in rows)
+
+
+@pytest.mark.parametrize("invalid", ["fabricated", "wrong-source", "offset"])
+def test_later_invalid_evidence_cannot_be_hidden_by_a_recoverable_conflict(invalid):
+    first, second = "Staff must archive issued permits.", "Staff must not archive issued permits."
+    bogus = {"source_id": "source", "quote": second}
+    if invalid == "fabricated":
+        bogus["quote"] = "Staff must never archive draft permits."
+    elif invalid == "wrong-source":
+        bogus["source_id"] = "absent"
+    else:
+        bogus["start"] = 999
+    with pytest.raises(InvalidProviderOutput) as failure:
+        parse_candidates(result(action("source", first), action("source", second, evidence=[bogus])),
+                         {"source": f"{first} {second}"})
+    assert failure.value.stage == ("schema" if invalid == "offset" else "evidence")
+
+
+@pytest.mark.parametrize("same_target", [True, False])
+def test_reconciliation_respects_the_target_of_linked_answers(same_target):
+    original = prepare_original("Build a permit dashboard.")
+    positive = prepare_clarification("Staff must archive issued permits.")
+    negative = prepare_clarification("Staff must not archive issued permits.")
+    links = [
+        Clarification(id="first", requirement_id="archive-1", answer=positive.text, source_id=positive.source_id),
+        Clarification(id="second", requirement_id="archive-1" if same_target else "archive-2",
+                      answer=negative.text, source_id=negative.source_id),
+    ]
+    sources = [original, positive, negative]
+    rows = parse_candidates(result(action(positive.source_id, positive.text), action(negative.source_id, negative.text)),
+                            {source.source_id: source.text for source in sources},
+                            sources=sources, clarifications=links).candidates
+    if same_target:
+        assert [quote.source_id for quote in rows[0].evidence] == [positive.source_id, negative.source_id]
+    else:
+        assert all(len(row.evidence) == 1 and row.ambiguity == UNVERIFIED_CONFLICT_WARNING for row in rows)

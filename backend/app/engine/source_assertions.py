@@ -1,6 +1,7 @@
 """Recognize a small set of explicit source clauses without reusing model wording."""
 
 import re
+from collections.abc import Sequence
 
 from ..config.decision_rules import CONTENT_MATERIAL
 from ..config.feature_rules import FEATURE_CONDITION, MOBILE_DELIVERABLE, PAYMENT_ASSERTION, feature_directive
@@ -53,3 +54,17 @@ def independently_stated_capability(key: str | None, passage: str) -> bool:
     if key == "deliverables":
         return bool(MOBILE_DELIVERABLE.match(passage))
     return key == "core_functionality" and feature_directive(passage)
+
+
+DELIVERY_VERB = re.compile(r"^(?:build|create|develop)\s+", re.I)
+
+
+def equivalent_deliverable(statement: str, passages: Sequence[str]) -> str | None:
+    """Recognize an artifact mislabeled as a capability using its exact source object."""
+    def artifact(text: str) -> str:
+        return " ".join(DELIVERY_VERB.sub("", text.strip()).casefold().split()).rstrip(".!")
+
+    if not DELIVERY_VERB.match(statement):
+        return None
+    return next((passage for passage in passages if explicit_source_assertion("deliverables", passage)
+                 and artifact(passage) == artifact(statement)), None)

@@ -10,6 +10,7 @@ from ..config.categories import Category
 from ..config.feature_rules import OPEN_IMPLEMENTATION
 from ..schemas.analysis import Evidence, Source, SourceKind
 from ..schemas.extraction import RequirementCandidate
+from .conflict_reconciliation import UNVERIFIED_CONFLICT_WARNING
 from .evidence_validator import CLAUSE_BREAK, enclosing_clause
 
 VAGUE = re.compile(
@@ -175,7 +176,9 @@ def assess_ambiguity(
         if len(linked_answers) > 1:
             issues.append(ANSWER_RECONCILIATION_REASON)
 
-    if candidate.ambiguity or candidate.ambiguity_scope:
+    if candidate.ambiguity == UNVERIFIED_CONFLICT_WARNING:
+        issues.append(UNVERIFIED_CONFLICT_WARNING)
+    elif candidate.ambiguity or candidate.ambiguity_scope:
         issues.append("The extraction flagged possible ambiguity that needs review.")
     if conflict:
         issues.append(CONTRADICTION_REASON)

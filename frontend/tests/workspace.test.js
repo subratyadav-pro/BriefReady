@@ -41,6 +41,10 @@ test('client wording explains the specific missing information and gives a reaso
   const groundedConflict = 'We found two conflicting instructions. “Export reports.” and “Do not export reports.” both appear in what you shared. Which should we follow?';
   assert.equal(clientQuestion({ ...question, text: groundedConflict },
     { ...date, reason: 'There is an unresolved contradiction.' }), groundedConflict);
+  const service = { ...date, id: 'decision:constraints_or_integrations', category: 'constraints_integrations',
+    reason: 'The specification leaves a required detail undecided.', evidence: [{ quote: 'The notification delivery service is undecided.' }] };
+  const deliveryQuestion = 'Which service should send the notifications?';
+  assert.equal(clientQuestion({ ...question, text: deliveryQuestion }, service), deliveryQuestion);
   const feature = { ...date, id: 'req-1', category: 'functional_features', requirement: 'Let customers save favorite books.' };
   assert.match(clientQuestion(question, feature), /Let customers save favorite books/);
   const owner = { ...date, id: 'decision:content_owner', category: 'responsibilities_content',

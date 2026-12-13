@@ -14,6 +14,8 @@ from ..services.llm_provider import (
     ProviderTimeout,
     create_provider,
 )
+from .conflict_reconciliation import reconcile_conflict_evidence
+from .evidence_validator import EvidenceValidationError, index_sources, validate_evidence
 
 PROMPT_FILE = Path(__file__).resolve().parents[1] / "prompts" / "extraction.txt"
 REPAIR_INSTRUCTION = (
@@ -61,7 +63,7 @@ async def extract_requirements(
                         schema=schema,
                         timeout_seconds=remaining,
                     )
-                    result = parse_candidates(raw, source_texts)
+                    result = parse_candidates(raw, source_texts, sources=sources, clarifications=clarifications)
                     if loop.time() >= deadline:
                         raise ProviderTimeout("The extraction deadline expired.")
                     return result
@@ -72,19 +74,25 @@ async def extract_requirements(
         raise ProviderTimeout("The extraction deadline expired.") from None
 
 
-def parse_candidates(raw: str, source_texts: dict[str, str]) -> ExtractionResult:
+def parse_candidates(
+    raw: str, source_texts: dict[str, str], *, sources: Sequence[Source] = (),
+    clarifications: Sequence[Clarification] = (),
+) -> ExtractionResult:
     try:
         result = ExtractionResult.model_validate_json(raw)
     except ValidationError:
         raise InvalidProviderOutput("The extraction response did not match its schema.", stage="schema") from None
 
-    for candidate in result.candidates:
-        if not candidate.evidence or any(
-            item.source_id not in source_texts or item.quote not in source_texts[item.source_id]
-            for item in candidate.evidence
-        ):
-            raise InvalidProviderOutput("A candidate was missing a verbatim quote from its declared source.", stage="evidence")
-        quotes = {(item.source_id, item.quote) for item in candidate.evidence}
-        if candidate.potential_conflict is not None and len(quotes) < 2:
-            raise InvalidProviderOutput("A potential conflict needs evidence for both statements.", stage="conflict")
-    return result
+    source_index = index_sources(sources) if sources else {
+        identifier: Source(source_id=identifier, kind=SourceKind.ORIGINAL, text=text)
+        for identifier, text in source_texts.items()
+    }
+    try:
+        verified = [validate_evidence(candidate.evidence, source_index) for candidate in result.candidates]
+        if any(not spans for spans in verified):
+            raise EvidenceValidationError("A candidate has no supporting citation.")
+    except EvidenceValidationError:
+        raise InvalidProviderOutput("A candidate was missing a verbatim quote from its declared source.", stage="evidence") from None
+
+    links = {answer.source_id: answer.requirement_id for answer in clarifications}
+    return ExtractionResult(candidates=reconcile_conflict_evidence(result.candidates, verified, source_index, links))
