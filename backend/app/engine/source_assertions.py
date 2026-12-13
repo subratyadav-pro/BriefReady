@@ -3,16 +3,16 @@
 import re
 
 from ..config.decision_rules import CONTENT_MATERIAL
-from .ambiguity_detector import CALENDAR_DATE, deadline_values
+from ..config.feature_rules import FEATURE_CONDITION, MOBILE_DELIVERABLE, feature_directive
+from .ambiguity_detector import CALENDAR_DATE, NEGATION, TENTATIVE, deadline_values
 from .evidence_validator import CLAUSE_BREAK
 
-CONDITIONAL = re.compile(r"\b(?:if|unless|whether|depending|provided that|subject to)\b", re.I)
 CONTENT_ACTOR = r"(?:(?:the |our )?(?:client|customer|owner|developer|team|marketing team)|I|we)\b"
 
 ASSERTIONS = {
     "deliverables": re.compile(
         r"^(?:build|create|develop)\s+(?:a|an|the)\s+[^.!?;]{0,100}\b"
-        r"(?:website|web site|online store|mobile app|web app|dashboard|portal)\b", re.I,
+        r"(?:website|web site|online store|mobile app(?:lication)?|web app|dashboard|portal)\b", re.I,
     ),
     "core_functionality": re.compile(
         r"^(?:users?|customers?|shoppers?|members?|approvers?|admins?|students?)\s+"
@@ -38,7 +38,23 @@ ASSERTIONS = {
 
 def explicit_source_assertion(key: str, passage: str) -> bool:
     rule = ASSERTIONS.get(key)
-    if (rule is None or passage.endswith("?") or CONDITIONAL.search(passage)
-            or CLAUSE_BREAK.search(passage) or not rule.search(passage)):
+    if passage.endswith("?") or FEATURE_CONDITION.search(passage) or CLAUSE_BREAK.search(passage):
+        return False
+    if key == "core_functionality" and feature_directive(passage):
+        return True
+    if rule is None or not rule.search(passage):
         return False
     return key != "delivery_deadline" or any(year for year, _, _ in deadline_values(passage))
+
+
+def independently_stated_capability(key: str | None, passage: str) -> bool:
+    """An implementation flag cannot establish a capability on its own."""
+    if passage.endswith("?") or any(pattern.search(passage) for pattern in (
+        FEATURE_CONDITION, CLAUSE_BREAK, NEGATION, TENTATIVE,
+    )):
+        return False
+    if key == "payment_functionality":
+        return explicit_source_assertion(key, passage)
+    if key == "deliverables":
+        return bool(MOBILE_DELIVERABLE.match(passage))
+    return key == "core_functionality" and feature_directive(passage)

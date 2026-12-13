@@ -3,6 +3,7 @@
 from collections.abc import Mapping, Sequence
 import re
 
+from ..config.feature_rules import OPEN_IMPLEMENTATION_CLAUSE
 from ..schemas.analysis import Evidence, Source
 from ..schemas.extraction import CandidateQuote
 
@@ -11,12 +12,11 @@ class EvidenceValidationError(ValueError):
     """A quotation cannot be tied to its declared source."""
 
 
-# A separately stated provider decision does not qualify the preceding capability.
+# A separately stated, open implementation choice does not qualify the capability.
 # Leave conditional or exclusion phrases in the same clause for the classifier.
 CLAUSE_BREAK = re.compile(
-    r"[;\r\n]+|(?<=[.!?])\s+|,\s+(?:but\s+)?"
-    r"(?=(?:the\s+)?(?:payment (?:provider|gateway|processor|service)|checkout (?:provider|gateway))\s+"
-    r"(?:is|remains|TBD|undecided|to be decided)\b)",
+    rf"[;\r\n]+|(?<=[.!?])\s+|(?:,\s+(?:(?:but|and)\s+)?|\s+(?:but|and)\s+|\s+[\u2013\u2014]\s+)"
+    rf"(?={OPEN_IMPLEMENTATION_CLAUSE}[ \t]*(?:[.!?;\r\n]|$))",
     re.IGNORECASE,
 )
 

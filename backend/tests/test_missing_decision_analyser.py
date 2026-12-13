@@ -269,3 +269,63 @@ def test_different_payment_methods_do_not_conflict():
     item = extracted(source, "Accept card payments.", Category.FUNCTIONAL_FEATURES)
     payment = decisions(analyse_missing_decisions([item], [source]))["decision:payment_functionality"]
     assert payment.status == RequirementStatus.CONFIRMED
+
+
+@pytest.mark.parametrize(("capability", "implementation", "category", "key"), [
+    ("Require users to sign in", "the authentication method is TBD", Category.FUNCTIONAL_FEATURES, "core_functionality"),
+    ("Send outage notifications", "the notification service remains undecided", Category.FUNCTIONAL_FEATURES, "core_functionality"),
+    ("Create a mobile app for dispatchers", "the mobile platform is not yet decided", Category.DELIVERABLES, "deliverables"),
+    ("Save compliance records", "the database engine is pending", Category.FUNCTIONAL_FEATURES, "core_functionality"),
+    ("Generate audit reports", "the report format is to be confirmed", Category.FUNCTIONAL_FEATURES, "core_functionality"),
+])
+def test_independent_implementation_choice_keeps_exact_capability(capability, implementation, category, key):
+    source = prepare_original(f"{capability}, but {implementation}.")
+    feature = extracted(source, capability, category, ambiguity="A separate choice is still open.",
+                        ambiguity_scope="implementation", evidence=[
+                            {"source_id": source.source_id, "quote": capability},
+                            {"source_id": source.source_id, "quote": implementation},
+                        ])
+    # A model can mistake an explicit technical choice for a functional feature.
+    choice = extracted(source, implementation, Category.FUNCTIONAL_FEATURES)
+    result = analyse_missing_decisions([feature, choice], [source])
+    by_id = decisions(result)
+    stated = by_id[f"decision:{key}"]
+    pending = by_id["decision:constraints_or_integrations"]
+    assert stated.status == RequirementStatus.CONFIRMED
+    assert pending.status == RequirementStatus.UNCLEAR
+    assert pending.id in result.blocker_ids
+    assert [span.quote for span in stated.evidence] == [capability]
+    assert implementation in {span.quote for span in pending.evidence}
+    assert all(source.text[span.start:span.end] == span.quote
+               for item in (stated, pending) for span in item.evidence)
+
+
+@pytest.mark.parametrize("text", [
+    "Notify members if the owner approves.",
+    "Maybe notify members of changes.",
+    "Send outage notifications, but the notification service is pending approval before we can notify.",
+])
+def test_source_qualification_survives_an_implementation_scope(text):
+    source = prepare_original(text)
+    item = extracted(source, text, Category.FUNCTIONAL_FEATURES, ambiguity_scope="implementation")
+    requirement = decisions(analyse_missing_decisions([item], [source]))["decision:core_functionality"]
+    assert requirement.status == RequirementStatus.UNCLEAR
+    assert requirement.evidence[0].quote == text
+
+
+def test_explicit_decision_scope_survives_even_without_free_text():
+    source = prepare_original("Users must sign in.")
+    item = extracted(source, source.text, Category.FUNCTIONAL_FEATURES, ambiguity_scope="decision")
+    requirement = decisions(analyse_missing_decisions([item], [source]))["decision:core_functionality"]
+    assert requirement.status == RequirementStatus.UNCLEAR
+
+
+def test_structured_scope_cannot_create_an_unmentioned_implementation_requirement():
+    source = prepare_original("Send outage notifications.")
+    feature = extracted(source, source.text, Category.FUNCTIONAL_FEATURES,
+                        ambiguity_scope="implementation", ambiguity="Vendor selection.")
+    unsupported = extracted(source, source.text, Category.CONSTRAINTS_INTEGRATIONS, statement="Use a specific vendor.")
+    by_id = decisions(analyse_missing_decisions([feature, unsupported], [source]))
+    assert by_id["decision:core_functionality"].status == RequirementStatus.CONFIRMED
+    assert "decision:constraints_or_integrations" not in by_id
+    assert all("Use a specific vendor" not in item.requirement for item in by_id.values())
