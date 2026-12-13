@@ -19,6 +19,16 @@ export const reviewLabels = { pending: 'To check', verified: 'Checked', edited: 
 export const categoryLabel = (category) => categoryLabels[category] ?? category;
 export const characterCount = (text) => Array.from(text).length;
 
+export function decisionProgress(requirements, categories) {
+  const applicable = new Set(categories.filter((row) => row.applicable).map((row) => row.category));
+  const counts = { confirmed: 0, unclear: 0, missing: 0 };
+  for (const item of requirements) {
+    if (applicable.has(item.category)) counts[item.status] += 1;
+  }
+  const total = counts.confirmed + counts.unclear + counts.missing;
+  return { ...counts, total, percent: total ? Math.round(100 * counts.confirmed / total) : null };
+}
+
 export function inputError(text, limit, label) {
   if (!text.trim()) return `Enter ${label}.`;
   if (characterCount(text) > limit) return `Use at most ${limit.toLocaleString('en-US')} characters.`;

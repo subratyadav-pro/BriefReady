@@ -1,6 +1,7 @@
 """Render validated project decisions as editable Markdown and checklist records."""
 
 import re
+from collections import defaultdict
 from collections.abc import Sequence
 from html import escape
 
@@ -86,27 +87,34 @@ def generate_project_brief(
         items = [_item(item) for item in confirmed if item.category in categories and item.id != OVERVIEW_ID]
         _section(lines, title, items, "No confirmed decisions recorded for this section.")
 
-    unresolved = {item.id: item for item in ordered if item.status != RequirementStatus.CONFIRMED}
-    blockers = [unresolved[identifier] for identifier in dict.fromkeys(readiness.blocker_ids)
-                if identifier in unresolved]
-    blocker_ids = {item.id for item in blockers}
+    pending: dict[tuple[Category, RequirementStatus, str, str], list[Requirement]] = defaultdict(list)
+    for item in ordered:
+        if item.status != RequirementStatus.CONFIRMED:
+            title = " ".join(item.requirement.casefold().split()).rstrip(".!?")
+            reason = " ".join(item.reason.casefold().split()).rstrip(".!?")
+            pending[item.category, item.status, title, reason].append(item)
 
-    def pending_line(item: Requirement) -> str:
-        return f"**{item.status.value.capitalize()}**: {_item(item)}. {_inline(item.reason)}"
-
-    _section(lines, "Unresolved decisions",
-             [pending_line(item) for item in unresolved.values() if item.id not in blocker_ids],
-             "No non-blocking unresolved decisions recorded.")
-    _section(lines, "Critical blockers", [pending_line(item) for item in blockers], "No critical blockers recorded.")
-
-    question_lines = {}
+    questions_by_id: dict[str, list[str]] = defaultdict(list)
     for question in questions:
-        if question.requirement_id in unresolved:
-            question_lines.setdefault(
-                question.requirement_id,
-                f"{_inline(question.text)} ({_reference(question.requirement_id)})",
-            )
-    _section(lines, "Clarification questions", list(question_lines.values()), "No open clarification questions.")
+        questions_by_id[question.requirement_id].append(_inline(question.text))
+
+    blocker_order = {identifier: index for index, identifier in enumerate(readiness.blocker_ids)}
+    unresolved_lines = []
+    blocker_lines = []
+    for group in pending.values():
+        item = group[0]
+        refs = " ".join(f"({_reference(entry.id)})" for entry in group)
+        prompts = dict.fromkeys(prompt for entry in group for prompt in questions_by_id[entry.id])
+        next_step = " ".join(prompts) or _inline(item.reason)
+        line = f"**{item.status.value.capitalize()}**: {_inline(item.requirement)} {refs}. {next_step}"
+        priority = min((blocker_order[entry.id] for entry in group if entry.id in blocker_order), default=None)
+        if priority is None:
+            unresolved_lines.append(line)
+        else:
+            blocker_lines.append((priority, line))
+
+    _section(lines, "Critical blockers", [line for _, line in sorted(blocker_lines)], "No critical blockers recorded.")
+    _section(lines, "Unresolved decisions", unresolved_lines, "No non-blocking unresolved decisions recorded.")
     return "\n".join(lines) + "\n"
 
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createBriefReadyClient } from '../src/api/briefReadyClient.js';
-import { ANSWER_LIMIT, REQUEST_LIMIT, characterCount, evidenceSegments, inputError, linkedAnswers } from '../src/types/analysis.js';
+import { ANSWER_LIMIT, REQUEST_LIMIT, characterCount, decisionProgress, evidenceSegments, inputError, linkedAnswers } from '../src/types/analysis.js';
 import { copyText, downloadText, inlineMarkdown, markdownBlocks } from '../src/types/output.js';
 import { clientBrief, clientExplanation, clientQuestion, questionWhy } from '../src/types/clientCopy.js';
 import { checklistEntries, checklistMarkdown, emptyChecklist, updateChecklist } from '../src/types/checklist.js';
@@ -51,6 +51,8 @@ test('client summary and checklist use clear wording without changing the signed
   const summary = clientBrief(signed);
   assert.match(summary, /^# Project summary/);
   assert.match(summary, /day, month, and year/);
+  assert.equal(summary.match(/day, month, and year/g).length, 1);
+  assert.doesNotMatch(summary, /## Questions for you/);
   assert.match(summary, /Customers must search the catalog and filter books by genre/);
   assert.doesNotMatch(summary, /decision:|the extraction flagged|critical blockers/i);
   assert.ok(checklistEntries(signed, emptyChecklist).some(({ label }) => label === 'Clear from your request'));
@@ -61,6 +63,25 @@ test('client summary and checklist use clear wording without changing the signed
       ? { ...item, requirement: 'Show <art>\n# Gallery' } : item),
   };
   assert.ok(clientBrief(multiline).includes('Show &lt;art&gt; \\# Gallery'));
+});
+
+test('decision progress counts each applicable decision without depending on topic readiness', () => {
+  const categories = [
+    { category: 'timeline', applicable: true, resolved: false },
+    { category: 'budget', applicable: false, resolved: false },
+  ];
+  const requirements = [
+    { category: 'timeline', status: 'confirmed' },
+    { category: 'timeline', status: 'unclear' },
+    { category: 'timeline', status: 'missing' },
+    { category: 'budget', status: 'confirmed' },
+  ];
+  assert.deepEqual(decisionProgress(requirements, categories), {
+    confirmed: 1, unclear: 1, missing: 1, total: 3, percent: 33,
+  });
+  assert.deepEqual(decisionProgress(requirements, [categories[1]]), {
+    confirmed: 0, unclear: 0, missing: 0, total: 0, percent: null,
+  });
 });
 
 test('checklist edits, exclusions, additions and reset stay outside the signed snapshot', () => {
