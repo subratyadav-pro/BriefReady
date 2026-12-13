@@ -20,9 +20,10 @@ ASSERTIONS = {
         r"upload|download|register|manage|view|edit|submit|authorize)\b", re.I,
     ),
     "payment_functionality": re.compile(
-        r"^(?:(?:(?:the (?:site|app)\s+)?(?:must|will)\s+)?(?:accept|support|enable|allow)\s+"
+        r"^(?:(?:(?:the (?:site|app|store)|we)\s+)?(?:(?:must|will)\s+)?(?:accept|support|enable|allow|take|process|offer)\s+"
         r"(?:(?:online|card|credit card|debit card)\s+){0,2}payments?\b|"
-        r"(?:customers?|shoppers?|users?)\s+(?:must|can|should be able to)\s+pay\s+(?:online|by card)\b)", re.I,
+        r"(?:customers?|shoppers?|users?)\s+(?:must(?: be able to)?|can|should be able to)\s+pay\s+(?:online|by card)\b|"
+        r"(?:online|card) payments?\s+(?:is|are)\s+required\b)", re.I,
     ),
     "delivery_deadline": re.compile(
         rf"^(?:deliver(?:y)? (?:by|on|before)|(?:the )?deadline is|launch (?:by|on)|ship by)\s+"

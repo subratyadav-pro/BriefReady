@@ -12,6 +12,7 @@ from ..schemas.analysis import Clarification, Requirement, RequirementStatus, So
 from ..schemas.extraction import CandidateBasis, CandidateQuote, RequirementCandidate
 from .ambiguity_detector import ANSWER_RECONCILIATION_REASON, NEGATION, TENTATIVE, deadline_values
 from .evidence_validator import CLAUSE_BREAK, enclosing_clause, index_sources, validate_evidence
+from .payment_decisions import provider_only_ambiguity
 from .requirement_classifier import (
     DIRECT_SUPPORT_REASON, classify_candidate, classify_missing_decision,
 )
@@ -151,6 +152,13 @@ def analyse_missing_decisions(
             stable_key = _candidate_key(candidate)
             digest = sha256(stable_key.encode("utf-8")).hexdigest()[:24]
             identifier = f"extracted:{candidate.category.value}:{digest}"
+        if key == "payment_functionality" and provider_only_ambiguity(candidate.ambiguity) and any(
+            explicit_source_assertion(key, enclosing_clause(source_index[span.source_id], span).strip())
+            for span in evidence
+        ):
+            # The capability still goes through exact and semantic evidence checks.
+            # The provider choice has its own slot, question and blocker.
+            candidate = candidate.model_copy(update={"ambiguity": None})
         requirement = classify_candidate(
             candidate, sources, requirement_id=identifier, clarifications=clarifications,
             critical=bool(key and DECISIONS[key].critical),

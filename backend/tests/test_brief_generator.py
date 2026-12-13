@@ -31,7 +31,7 @@ def test_brief_separates_confirmed_unknown_and_blockers():
     )
     for section in ("Project overview", "Objectives and scope", "Confirmed functional requirements",
                     "Design and technical requirements", "Timeline", "Deliverables", "Acceptance criteria",
-                    "Unresolved decisions", "Critical blockers", "Clarification questions"):
+                    "Unresolved decisions", "Critical blockers"):
         assert f"## {section}\n" in brief
     assert "## Budget" not in brief
     assert "Accept online payments. (` decision:payment_functionality `)" in brief
@@ -39,7 +39,34 @@ def test_brief_separates_confirmed_unknown_and_blockers():
     assert "**Unclear**: Make it modern." in brief
     assert "**Missing**: Payment provider (` decision:payment_provider `)" in brief
     assert "Which payment provider should the checkout use?" in brief
-    assert "What is the required delivery date?" in brief
+    assert brief.count("What is the required delivery date?") == 1
+    assert "## Clarification questions" not in brief
+
+
+def test_brief_groups_duplicate_open_decisions_without_losing_references_or_distinct_questions():
+    source = prepare_original("Build a website. Deliver ASAP.")
+    decisions = analyse_missing_decisions([], [source])
+    deadline = next(item for item in decisions.requirements if item.id == "decision:delivery_deadline")
+    alias = deadline.model_copy(update={"id": "extracted:timeline:alias", "critical": False})
+    separate = deadline.model_copy(update={
+        "id": "extracted:timeline:preview", "requirement": "Agree on a date for the preview.",
+    })
+    questions = generate_clarification_questions(decisions.requirements)
+    prompt = next(item for item in questions if item.requirement_id == deadline.id)
+    alias_question = prompt.model_copy(update={"id": "alias-question", "requirement_id": alias.id})
+    separate_question = prompt.model_copy(update={
+        "id": "preview-question", "requirement_id": separate.id, "text": "When should the preview be ready?",
+    })
+    brief = generate_project_brief(
+        [*decisions.requirements, alias, separate],
+        [*questions, alias_question, separate_question],
+        calculate_readiness(decisions),
+    )
+    merged = next(line for line in brief.splitlines() if alias.id in line)
+    assert deadline.id in merged
+    assert prompt.text in merged
+    assert brief.count(prompt.text) == 1
+    assert separate_question.text in brief
 
 
 def test_checklist_contains_supported_and_pending_deliverables_with_valid_links():

@@ -213,3 +213,59 @@ def test_a_model_conflict_is_retained_when_a_candidate_paraphrases_the_quote():
     payment = decisions(analyse_missing_decisions([candidate], [source]))["decision:payment_functionality"]
     assert payment.status == RequirementStatus.UNCLEAR
     assert "unresolved contradiction" in payment.reason
+
+
+@pytest.mark.parametrize(("quote", "statement", "hint"), [
+    ("Accept online payments.", "Support online payments.", "The payment provider is not specified."),
+    ("The site must process card payments.", "Support card payments.", "The request does not specify a payment gateway."),
+    ("Customers must be able to pay online.", "Customers must be able to pay online.",
+     "It is unclear which payment processor should be used."),
+    ("Online payments are required.", "Online payments are required.", "The specific payment processor is not named."),
+])
+def test_provider_only_model_ambiguity_keeps_grounded_payment_capability(quote, statement, hint):
+    source = prepare_original(f"Build an online store. {quote}")
+    candidate = extracted(source, quote, Category.FUNCTIONAL_FEATURES, statement=statement, ambiguity=hint)
+    by_id = decisions(analyse_missing_decisions([candidate], [source]))
+    payment = by_id["decision:payment_functionality"]
+    assert payment.status == RequirementStatus.CONFIRMED
+    assert payment.requirement == quote
+    assert [span.quote for span in payment.evidence] == [quote]
+    assert all(source.text[span.start:span.end] == span.quote for span in payment.evidence)
+    assert by_id["decision:payment_provider"].status == RequirementStatus.MISSING
+    assert not by_id["decision:payment_provider"].evidence
+
+
+@pytest.mark.parametrize(("quote", "hint"), [
+    ("Accept online payments.", "The payment provider is not specified and payment may be optional."),
+    ("We might support online payments.", "The payment provider is not specified."),
+    ("Accept online payments if approved by the owner.", None),
+    ("Accept online payments if approved by the owner.", "The payment provider is not specified."),
+])
+def test_uncertainty_about_payment_capability_remains_unresolved(quote, hint):
+    source = prepare_original(f"Build an online store. {quote}")
+    candidate = extracted(source, quote, Category.FUNCTIONAL_FEATURES, ambiguity=hint)
+    payment = decisions(analyse_missing_decisions([candidate], [source]))["decision:payment_functionality"]
+    assert payment.status == RequirementStatus.UNCLEAR
+
+
+@pytest.mark.parametrize(("positive", "negative"), [
+    ("Accept online payments.", "Online payments must not be processed."),
+    ("Customers must be able to pay online.", "Do not accept any online payments."),
+    ("Online payments are required.", "No online payments allowed."),
+    ("The store must accept card payments.", "Customers must not pay by card."),
+])
+def test_conflicting_payment_wording_returns_both_verbatim_passages(positive, negative):
+    source = prepare_original(f"Build an online store. {positive} {negative}")
+    candidate = extracted(source, positive, Category.FUNCTIONAL_FEATURES, ambiguity="The payment provider is unspecified.")
+    payment = decisions(analyse_missing_decisions([candidate], [source]))["decision:payment_functionality"]
+    assert payment.status == RequirementStatus.UNCLEAR
+    assert "opposite requirement" in payment.reason
+    assert {span.quote for span in payment.evidence} == {positive, negative}
+    assert all(source.text[span.start:span.end] == span.quote for span in payment.evidence)
+
+
+def test_different_payment_methods_do_not_conflict():
+    source = prepare_original("Accept card payments. Online payments must not be processed.")
+    item = extracted(source, "Accept card payments.", Category.FUNCTIONAL_FEATURES)
+    payment = decisions(analyse_missing_decisions([item], [source]))["decision:payment_functionality"]
+    assert payment.status == RequirementStatus.CONFIRMED

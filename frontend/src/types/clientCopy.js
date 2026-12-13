@@ -116,7 +116,6 @@ const headings = {
   '## Acceptance criteria': '## How we’ll know it’s done',
   '## Unresolved decisions': '## Details still to agree',
   '## Critical blockers': '## Answer these first',
-  '## Clarification questions': '## Questions for you',
 };
 
 const statements = {
@@ -124,30 +123,31 @@ const statements = {
   'No confirmed decisions recorded for this section.': 'We’re still waiting for these details.',
   'No non-blocking unresolved decisions recorded.': 'There are no other details to agree on.',
   'No critical blockers recorded.': 'Nothing urgent is holding up the plan.',
-  'No open clarification questions.': 'There are no more questions right now.',
 };
 
 export function clientBrief(analysis) {
   const requirements = new Map(analysis.requirements.map((item) => [item.id, item]));
   const questions = new Map(analysis.questions.map((item) => [item.requirement_id, item]));
   let section;
-  return analysis.brief.split('\n').map((line) => {
-    if (headings[line]) {
-      section = line;
-      return headings[line];
-    }
+  return analysis.brief.split('\n').flatMap((line) => {
+    if (line.startsWith('## ')) section = line;
+    // Older snapshots also list these questions in a separate section.
+    if (section === '## Clarification questions') return [];
+    if (headings[line]) return headings[line];
     if (statements[line]) return statements[line];
-    const reference = /\s+\(`+\s+([\w:-]+)\s+`+\)/.exec(line);
-    const item = reference && requirements.get(reference[1]);
+    const references = /\s+\(`+\s+([\w:-]+)\s+`+\)/g;
+    const items = [...line.matchAll(references)].map((reference) => requirements.get(reference[1])).filter(Boolean);
+    const item = items[0];
     if (!item) return line;
-    const question = questions.get(item.id);
-    if (section === '## Clarification questions' && question) {
-      return `- ${markdownText(clientQuestion(question, item))}`;
-    }
     if (item.status !== 'confirmed' && (section === '## Critical blockers' || section === '## Unresolved decisions')) {
       const title = markdownText(detailTitle(item).replace(/[.?!]$/, ''));
-      return `- **${statusLabels[item.status]}:** ${title}. ${markdownText(clientExplanation(item))}`;
+      const prompts = new Set(items.flatMap((entry) => {
+        const question = questions.get(entry.id);
+        return question ? [clientQuestion(question, entry)] : [];
+      }));
+      const nextStep = [...prompts].join(' ') || clientExplanation(item);
+      return `- **${statusLabels[item.status]}:** ${title}. ${markdownText(nextStep)}`;
     }
-    return line.slice(0, reference.index) + line.slice(reference.index + reference[0].length);
+    return line.replace(references, (reference, id) => requirements.has(id) ? '' : reference);
   }).join('\n');
 }
