@@ -48,6 +48,33 @@ class Priority(StrEnum):
     NORMAL = "normal"
 
 
+class ConflictResolution(StrEnum):
+    SOURCE = "source"
+    CUSTOM = "custom"
+
+
+class ScopePriority(StrEnum):
+    MUST_HAVE = "must_have"
+    SHOULD_HAVE = "should_have"
+    COULD_HAVE = "could_have"
+    OUT_OF_SCOPE = "out_of_scope"
+
+
+class PrioritySource(StrEnum):
+    REQUEST = "request"
+    USER = "user"
+
+
+class RequirementFacet(StrEnum):
+    QUALITY = "quality"
+    DEPENDENCY = "dependency"
+
+
+class PriorityAssignment(ContractModel):
+    value: ScopePriority
+    source: PrioritySource
+
+
 class Source(ContractModel):
     model_config = ConfigDict(frozen=True)
 
@@ -85,6 +112,9 @@ class Requirement(ContractModel):
     critical: Annotated[bool, Field(strict=True)]
     review_status: ReviewStatus
     origin: Origin
+    # Omit absent annotations so previously signed snapshots retain their exact payload.
+    facet: RequirementFacet | None = Field(default=None, exclude_if=lambda value: value is None)
+    scope_priority: PriorityAssignment | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def check_evidence(self) -> Self:
@@ -99,6 +129,7 @@ class ClarificationAnswer(ContractModel):
     requirement_id: Text
     question_id: Text | None = None
     answer: AnswerText
+    resolution: ConflictResolution | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class Clarification(ClarificationAnswer):
@@ -111,6 +142,8 @@ class Question(ContractModel):
     requirement_id: Text
     text: Text
     priority: Priority
+    conflict_evidence: tuple[Evidence, Evidence] | None = Field(default=None, exclude_if=lambda value: value is None)
+    follow_up: bool = Field(default=False, exclude_if=lambda value: not value, strict=True)
 
 
 class CategoryReadiness(ContractModel):
@@ -169,6 +202,7 @@ class Analysis(ContractModel):
     brief: str
     checklist: list[ChecklistItem]
     warnings: list[str]
+    snapshot_token: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")] | None = None
     clarifications: Annotated[list[Clarification], Field(max_length=MAX_ANSWERS)] = Field(default_factory=list)
 
     @model_validator(mode="after")
@@ -207,6 +241,14 @@ class Analysis(ContractModel):
         links = [item.requirement_id for item in (*self.questions, *self.checklist)]
         if any(link not in requirements for link in links):
             raise ValueError("Questions and checklist items must reference current requirements.")
+        for question in self.questions:
+            if question.conflict_evidence:
+                item = requirements[question.requirement_id]
+                first, second = question.conflict_evidence
+                if item.status != RequirementStatus.UNCLEAR or first.quote == second.quote or any(
+                    span not in item.evidence for span in question.conflict_evidence
+                ):
+                    raise ValueError("A conflict question must cite two different spans from its open decision.")
         blockers = {
             item.id for item in self.requirements
             if item.critical and item.status != RequirementStatus.CONFIRMED

@@ -33,5 +33,6 @@ class ClarificationHistory:
             added_answers.append(Clarification(
                 id=f"answer:{source.source_id}", source_id=source.source_id,
                 requirement_id=answer.requirement_id, question_id=answer.question_id, answer=source.text,
+                resolution=answer.resolution,
             ))
         return ClarificationHistory(self.sources + tuple(added_sources), self.answers + tuple(added_answers))

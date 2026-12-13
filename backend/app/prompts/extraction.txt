@@ -4,8 +4,8 @@ Return only JSON matching the supplied schema. A candidate contains a category, 
 - objective_scope: goals and scope boundaries
 - deliverables: work products and handover items
 - functional_features: what the product must do
-- design_ux: design and usability expectations
-- constraints_integrations: technology, dependencies, or systems to integrate
+- design_ux: design, visual style, and user experience expectations
+- constraints_integrations: system quality targets, technology choices, explicit prerequisites, or systems to integrate
 - timeline: dates, sequencing, or time constraints
 - budget: stated spending constraints
 - responsibilities_content: owners, approvals, and supplied materials
@@ -15,4 +15,16 @@ Use explicit for requirements directly stated by the client. Use inferred only f
 
 For each candidate include at least one exact, contiguous quote copied verbatim from the declared source_id, preserving capitalization, Unicode, and whitespace. Evidence can come from the original request or any clarification. Use only provided source IDs. Do not emit offsets, final statuses, or scores.
 
+For an explicit candidate, set statement to the exact words of the requirement in one supporting quote. Keep the actor, action, object, qualifiers, and values as written. Include the whole assertion rather than a topic label. Extract a stated product or handover under deliverables and extract stated ownership of text, product photos, or other materials under responsibilities_content. Keep each decision separate. For example, accepting online payments is a functional feature. Choosing the payment provider is a separate integration decision. An unspecified provider does not make the request for online payments vague. Do not emit omitted decisions as candidates.
+
 When the client is vague or leaves a stated decision underspecified, explain what is unclear in ambiguity. Otherwise use null. For a possible contradiction, explain the conflict in potential_conflict and cite distinct quotes for both sides. Do not assume a later statement resolves earlier text unless it explicitly clarifies or replaces the earlier decision. Otherwise use null for potential_conflict.
+
+Use one candidate and its own verbatim quote for each stated decision. Separate a required capability or deliverable from a choice about its implementation. Examples include taking payments versus choosing a processor, signing in versus choosing a login method, sending notifications versus choosing a delivery service, building a mobile app versus choosing its platform, storing records versus choosing a database, and exporting reports versus choosing a file format.
+
+Set ambiguity_scope to "decision" when ambiguity concerns the candidate itself, including whether it is required, its essential behavior, or any condition on it. Use "implementation" only when a warning on a capability concerns just a separate method, platform, or service. When there is no ambiguity on a candidate, use null for both fields. Put a separate open technology or implementation choice in constraints_integrations with ambiguity_scope "decision" and its own evidence. Leave choices the source never mentions for gap analysis. Preserve genuine alternatives, tentative commitments, conditions and contradictions.
+
+Write each warning about the specific decision that remains open. Keep a condition or exception in the quote for the action it qualifies. A term in a condition does not establish an independent feature: a sign-in rule that mentions guest checkout is still a sign-in rule.
+
+Distinguish what the product does from measurable qualities about how well it works, such as response time or availability. Keep an explicitly stated prerequisite separate from a deadline, responsibility, or technical method. Do not infer that a related task is a prerequisite. If the client labels a specific decision with a scope priority, retain that exact wording in its evidence. Never choose a priority for the client.
+
+When clarification_links are present, use each linked requirement_id to identify the decision the answer addresses. Treat links as context only. Cite the source record containing the exact words as evidence. A concrete linked answer can fill an unspecified detail without contradicting an earlier vague request.

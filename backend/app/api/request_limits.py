@@ -1,0 +1,103 @@
+"""Process-local request admission and provider quota protection."""
+
+from collections import OrderedDict, deque
+from contextlib import contextmanager
+from hashlib import sha256
+from math import ceil
+from threading import Lock
+from time import monotonic
+
+from ..config.settings import Settings
+from ..services.llm_provider import LLMProvider, create_provider
+
+MINUTE = 60
+DAY = 86_400
+MAX_TRACKED_CLIENTS = 4_096
+
+
+class RequestThrottled(Exception):
+    def __init__(self, code: str, message: str, retry_after: int):
+        super().__init__(message)
+        self.code = code
+        self.retry_after = max(1, retry_after)
+
+
+def _expire(events: deque[float], cutoff: float) -> None:
+    while events and events[0] <= cutoff:
+        events.popleft()
+
+
+def _wait(events: deque[float], limit: int, window: int, now: float) -> int:
+    if len(events) < limit:
+        return 0
+    return max(0, ceil(events[-limit] + window - now))
+
+
+class RequestLimits:
+    def __init__(self, clock=monotonic):
+        self._clock = clock
+        self._lock = Lock()
+        self._clients: OrderedDict[str, deque[float]] = OrderedDict()
+        self._active: set[tuple[str, str, bytes]] = set()
+        self._provider: deque[float] = deque()
+
+    @contextmanager
+    def request(self, client: str, operation: str, body: str, settings: Settings):
+        key = (client, operation, sha256(body.encode()).digest())
+        with self._lock:
+            now = self._clock()
+            if key in self._active:
+                raise RequestThrottled("duplicate_submission", "This submission is already being processed.", 1)
+            # The order reflects the most recent admitted request from each client.
+            while self._clients:
+                first = next(iter(self._clients.values()))
+                if first[-1] > now - MINUTE:
+                    break
+                self._clients.popitem(last=False)
+
+            events = self._clients.get(client)
+            if events is None:
+                if len(self._clients) == MAX_TRACKED_CLIENTS:
+                    first = next(iter(self._clients.values()))
+                    raise RequestThrottled(
+                        "local_rate_limited", "This service is busy. Try again shortly.",
+                        ceil(first[-1] + MINUTE - now),
+                    )
+                events = self._clients[client] = deque()
+            _expire(events, now - MINUTE)
+            if delay := _wait(events, settings.rate_limit_client_per_minute, MINUTE, now):
+                raise RequestThrottled("local_rate_limited", "Too many requests from this connection.", delay)
+            events.append(now)
+            self._clients.move_to_end(client)
+            self._active.add(key)
+
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._active.remove(key)
+
+    def provider_attempt(self, settings: Settings) -> None:
+        with self._lock:
+            now = self._clock()
+            _expire(self._provider, now - DAY)
+            delay = max(
+                _wait(self._provider, settings.rate_limit_provider_per_minute, MINUTE, now),
+                _wait(self._provider, settings.rate_limit_provider_per_day, DAY, now),
+            )
+            if delay:
+                raise RequestThrottled("local_rate_limited", "The shared analysis limit has been reached.", delay)
+            self._provider.append(now)
+
+
+class BudgetedProvider:
+    def __init__(self, settings: Settings, limits: RequestLimits, provider: LLMProvider | None):
+        self._settings = settings
+        self._limits = limits
+        self._provider = provider
+
+    async def complete(self, **kwargs) -> str:
+        if self._provider is None:
+            self._provider = create_provider(self._settings)
+        self._limits.provider_attempt(self._settings)
+        return await self._provider.complete(**kwargs)

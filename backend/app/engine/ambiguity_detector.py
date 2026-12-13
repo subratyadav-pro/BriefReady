@@ -7,8 +7,10 @@ from datetime import date
 from decimal import Decimal
 
 from ..config.categories import Category
+from ..config.feature_rules import OPEN_IMPLEMENTATION
 from ..schemas.analysis import Evidence, Source, SourceKind
 from ..schemas.extraction import RequirementCandidate
+from .conflict_reconciliation import UNVERIFIED_CONFLICT_WARNING
 from .evidence_validator import CLAUSE_BREAK, enclosing_clause
 
 VAGUE = re.compile(
@@ -117,9 +119,11 @@ def assess_ambiguity(
     clauses = [(span.source_id, enclosing_clause(sources[span.source_id], span)) for span in evidence]
     issues = []
     texts = [candidate.statement, *(clause for _, clause in clauses)]
+    if any(text.rstrip().endswith("?") for text in texts):
+        issues.append("The source asks a question and does not state a decision.")
     if any(VAGUE.search(text) or TENTATIVE.search(text) for text in texts):
         issues.append("The requirement or its evidence uses vague or tentative wording.")
-    if any(INCOMPLETE.search(text) for text in texts):
+    if any(INCOMPLETE.search(text) or OPEN_IMPLEMENTATION.match(text.strip()) for text in texts):
         issues.append("The specification leaves a required detail undecided.")
 
     conflict = bool(candidate.potential_conflict)
@@ -172,7 +176,9 @@ def assess_ambiguity(
         if len(linked_answers) > 1:
             issues.append(ANSWER_RECONCILIATION_REASON)
 
-    if candidate.ambiguity:
+    if candidate.ambiguity == UNVERIFIED_CONFLICT_WARNING:
+        issues.append(UNVERIFIED_CONFLICT_WARNING)
+    elif candidate.ambiguity or candidate.ambiguity_scope:
         issues.append("The extraction flagged possible ambiguity that needs review.")
     if conflict:
         issues.append(CONTRADICTION_REASON)

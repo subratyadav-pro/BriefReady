@@ -2,6 +2,12 @@
 
 import re
 from dataclasses import dataclass
+from .feature_rules import CAPABILITY_CUE, IMPLEMENTATION_CUE
+
+CONTENT_MATERIAL = (
+    r"(?:(?:all|the|our|product|brand|website|launch|marketing)\s+)*"
+    r"(?:copy|content|text|images|photos|photographs|graphics|logos|assets)\b"
+)
 
 
 @dataclass(frozen=True)
@@ -33,7 +39,7 @@ DECISIONS = {
         "Deliverables", "What deliverables should be handed over at completion?",
         "Which deliverables should be included in the handover?",
         r"\b(?:deliverables?|handover|hand over|source code|documentation|deliver (?:a|an|the)\b|"
-        r"build (?:a|an|the)\b|CSV report|website|portal|application)\b",
+        r"build (?:a|an|the)\b|CSV report|website|portal|mobile app|application)\b",
     ),
     "required_pages": rule(
         "Required pages", "Which pages should the website include?",
@@ -44,7 +50,8 @@ DECISIONS = {
         "Core functionality", "What must users be able to do in the first release?",
         "Which behavior should the feature support?",
         r"\b(?:features?|functionality|users? (?:can|must|should)|log in|filter|search|export|"
-        r"approve|track|manage|generate|book|upload|download|register|reporting|sign in)\b",
+        r"approve|track|manage|generate|book|upload|download|register|reporting|sign in)\b"
+        rf"|{CAPABILITY_CUE}",
     ),
     "payment_functionality": rule(
         "Payment functionality", "Which payment methods and checkout behavior are required?",
@@ -55,7 +62,7 @@ DECISIONS = {
     "payment_provider": rule(
         "Payment provider", "Which payment provider should the checkout use?",
         "Which payment provider should be used?",
-        r"\b(?:payment (?:provider|gateway|processor)|Stripe|PayPal|Razorpay|Adyen|Braintree|Square)\b",
+        r"\b(?:payment (?:provider|gateway|processor|service)|checkout (?:provider|gateway)|Stripe|PayPal|Razorpay|Adyen|Braintree|Square)\b",
         critical=True,
     ),
     "design_expectations": rule(
@@ -68,7 +75,8 @@ DECISIONS = {
         "Technical constraints and integrations", "Which systems or technical constraints must the project support?",
         "Which integration or technical constraint should apply?",
         r"\b(?:integrat\w*|API|SSO|single sign-on|hosting|compliance|ERP|CRM|"
-        r"data residency|technology stack|database|platform constraint)\b",
+        r"data residency|technology stack|database|platform constraint)\b"
+        rf"|{IMPLEMENTATION_CUE}",
         critical=True,
     ),
     "delivery_deadline": rule(
@@ -84,7 +92,7 @@ DECISIONS = {
         r"[$\u20b9\u20ac\u00a3]\s*\d",
     ),
     "responsibility_owner": rule(
-        "Project responsibilities", "Who will provide project inputs and approve the deliverables?",
+        "Project responsibilities", "Who will handle the work and give final approval?",
         "Who should own the responsibility in question?",
         r"\b(?:responsib\w*|approval|approves?|sign[s ]?off|owner|point of contact|"
         r"(?:client|team) (?:will|must) (?:provide|supply|review))\b",
@@ -92,8 +100,8 @@ DECISIONS = {
     "content_owner": rule(
         "Content ownership", "Who will supply the text, images, and other content needed for launch?",
         "Who should supply and approve the launch content?",
-        r"\b(?:content owner|(?:supply|provide|write|approve) (?:the )?(?:copy|content|text|images|photos)|"
-        r"(?:copy|content|images|photos) (?:provided|supplied|written) by)\b",
+        rf"\b(?:content owner|(?:supply|provide|write|approve)\s+{CONTENT_MATERIAL}|"
+        rf"{CONTENT_MATERIAL}\s+(?:(?:will|must) be )?(?:provided|supplied|written) by\b)",
     ),
     "acceptance_criteria": rule(
         "Acceptance criteria", "What checks or outcomes should determine acceptance?",

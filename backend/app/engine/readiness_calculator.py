@@ -4,6 +4,7 @@ from collections import defaultdict
 
 from ..config.decision_rules import DECISIONS
 from ..schemas.analysis import CategoryReadiness, Readiness, Requirement, RequirementStatus, readiness_percentage
+from .functional_groups import CORE_CHILD_PREFIX, CORE_ID
 from .missing_decision_analyser import SLOT_PREFIX, DecisionAnalysis
 
 
@@ -11,17 +12,29 @@ def calculate_readiness(decisions: DecisionAnalysis) -> Readiness:
     by_id: dict[str, list[Requirement]] = defaultdict(list)
     for requirement in decisions.requirements:
         by_id[requirement.id].append(requirement)
+    isolated_core = [item for item in decisions.requirements if item.id.startswith(CORE_CHILD_PREFIX)]
+    constraint_details = [item for item in decisions.requirements if item.facet]
 
     rows = []
     for rule in decisions.categories:
         pending = []
         for key in rule.required_decisions:
-            matches = by_id.get(f"{SLOT_PREFIX}{key}", [])
+            identifier = f"{SLOT_PREFIX}{key}"
+            matches = by_id.get(identifier, [])
+            if key == "constraints_or_integrations" and constraint_details:
+                # Specific quality targets or prerequisites can cover the generic tools decision.
+                if any(item.category != rule.category or item.status != RequirementStatus.CONFIRMED
+                       for item in (*matches, *constraint_details)):
+                    pending.append(DECISIONS[key].title)
+                continue
             if (
                 not matches
                 or any(item.category != rule.category or item.status != RequirementStatus.CONFIRMED
                        for item in matches)
                 or len({" ".join(item.requirement.casefold().split()) for item in matches}) > 1
+                or (identifier == CORE_ID and any(
+                    item.category != rule.category or item.status != RequirementStatus.CONFIRMED for item in isolated_core
+                ))
             ):
                 title = DECISIONS[key].title if key in DECISIONS else key
                 pending.append(title)

@@ -6,7 +6,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from ..config.settings import Settings
-from ..schemas.analysis import Source, SourceKind
+from ..schemas.analysis import Clarification, Source, SourceKind
 from ..schemas.extraction import ExtractionResult
 from ..services.llm_provider import (
     InvalidProviderOutput,
@@ -14,6 +14,8 @@ from ..services.llm_provider import (
     ProviderTimeout,
     create_provider,
 )
+from .conflict_reconciliation import reconcile_conflict_evidence
+from .evidence_validator import EvidenceValidationError, index_sources, validate_evidence
 
 PROMPT_FILE = Path(__file__).resolve().parents[1] / "prompts" / "extraction.txt"
 REPAIR_INSTRUCTION = (
@@ -24,7 +26,8 @@ REPAIR_INSTRUCTION = (
 
 
 async def extract_requirements(
-    sources: Sequence[Source], *, settings: Settings, provider: LLMProvider | None = None
+    sources: Sequence[Source], *, settings: Settings, provider: LLMProvider | None = None,
+    clarifications: Sequence[Clarification] = (),
 ) -> ExtractionResult:
     """Extract provisional candidates within one deadline shared by both attempts."""
     source_texts = {source.source_id: source.text for source in sources}
@@ -36,48 +39,60 @@ async def extract_requirements(
     if provider is None:
         provider = create_provider(settings)
     instructions = PROMPT_FILE.read_text(encoding="utf-8")
-    source_data = json.dumps({"sources": [source.model_dump(mode="json") for source in sources]})
+    payload = {"sources": [source.model_dump(mode="json") for source in sources]}
+    if clarifications:
+        payload["clarification_links"] = [
+            {"source_id": item.source_id, "requirement_id": item.requirement_id}
+            for item in clarifications
+        ]
+    source_data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
     schema = ExtractionResult.model_json_schema()
     loop = asyncio.get_running_loop()
     deadline = loop.time() + settings.llm_timeout_seconds
 
     try:
         async with asyncio.timeout_at(deadline):
-            for repair in (False, True):
+            for attempt in range(settings.llm_max_attempts):
                 remaining = deadline - loop.time()
                 if remaining <= 0:
                     raise ProviderTimeout("The extraction deadline expired.")
                 try:
                     raw = await provider.complete(
-                        instructions=instructions + (REPAIR_INSTRUCTION if repair else ""),
+                        instructions=instructions + (REPAIR_INSTRUCTION if attempt else ""),
                         source_data=source_data,
                         schema=schema,
                         timeout_seconds=remaining,
                     )
-                    result = parse_candidates(raw, source_texts)
+                    result = parse_candidates(raw, source_texts, sources=sources, clarifications=clarifications)
                     if loop.time() >= deadline:
                         raise ProviderTimeout("The extraction deadline expired.")
                     return result
                 except InvalidProviderOutput:
-                    if repair:
+                    if attempt + 1 == settings.llm_max_attempts:
                         raise
     except TimeoutError:
         raise ProviderTimeout("The extraction deadline expired.") from None
 
 
-def parse_candidates(raw: str, source_texts: dict[str, str]) -> ExtractionResult:
+def parse_candidates(
+    raw: str, source_texts: dict[str, str], *, sources: Sequence[Source] = (),
+    clarifications: Sequence[Clarification] = (),
+) -> ExtractionResult:
     try:
         result = ExtractionResult.model_validate_json(raw)
     except ValidationError:
-        raise InvalidProviderOutput("The extraction response did not match its schema.") from None
+        raise InvalidProviderOutput("The extraction response did not match its schema.", stage="schema") from None
 
-    for candidate in result.candidates:
-        if not candidate.evidence or any(
-            item.source_id not in source_texts or item.quote not in source_texts[item.source_id]
-            for item in candidate.evidence
-        ):
-            raise InvalidProviderOutput("A candidate was missing a verbatim quote from its declared source.")
-        quotes = {(item.source_id, item.quote) for item in candidate.evidence}
-        if candidate.potential_conflict is not None and len(quotes) < 2:
-            raise InvalidProviderOutput("A potential conflict needs evidence for both statements.")
-    return result
+    source_index = index_sources(sources) if sources else {
+        identifier: Source(source_id=identifier, kind=SourceKind.ORIGINAL, text=text)
+        for identifier, text in source_texts.items()
+    }
+    try:
+        verified = [validate_evidence(candidate.evidence, source_index) for candidate in result.candidates]
+        if any(not spans for spans in verified):
+            raise EvidenceValidationError("A candidate has no supporting citation.")
+    except EvidenceValidationError:
+        raise InvalidProviderOutput("A candidate was missing a verbatim quote from its declared source.", stage="evidence") from None
+
+    links = {answer.source_id: answer.requirement_id for answer in clarifications}
+    return ExtractionResult(candidates=reconcile_conflict_evidence(result.candidates, verified, source_index, links))
