@@ -4,11 +4,12 @@ import re
 from collections.abc import Sequence
 
 from ..config.categories import Category
+from ..config.feature_rules import FEATURE_CONDITION, MOBILE_DELIVERABLE
 from ..schemas.analysis import Clarification, Origin, Requirement, RequirementStatus, ReviewStatus, Source
 from ..schemas.extraction import CandidateBasis, RequirementCandidate
 from .ambiguity_detector import NEGATION, assess_ambiguity
 from .evidence_validator import CLAUSE_BREAK, enclosing_clause, index_sources, validate_evidence
-from .payment_decisions import PAYMENT_CONDITION, conflicting_payment_evidence
+from .payment_decisions import conflicting_payment_evidence
 
 TOKEN = re.compile(r"\d+(?:[.,:/-]\d+)*|[^\W\d_]+(?:['’][^\W\d_]+)?|[<>=$\u20b9\u20ac\u00a3\u2264\u2265]", re.UNICODE)
 QUALIFIER = re.compile(r"\b(?:unless|except|only if|subject to|alternative|example)\b", re.IGNORECASE)
@@ -69,10 +70,13 @@ def classify_candidate(
         reasons.append(DIRECT_SUPPORT_REASON)
     if candidate.basis == CandidateBasis.INFERRED:
         reasons.append("The candidate is an inferred possibility requiring clarification.")
+    if candidate.category == Category.FUNCTIONAL_FEATURES or (
+        candidate.category == Category.DELIVERABLES and MOBILE_DELIVERABLE.match(candidate.statement)
+    ):
+        if any(FEATURE_CONDITION.search(enclosing_clause(source_index[span.source_id], span)) for span in evidence):
+            reasons.append("The requirement depends on a condition that is still open.")
     payment_conflict = []
     if requirement_id == "decision:payment_functionality":
-        if any(PAYMENT_CONDITION.search(enclosing_clause(source_index[span.source_id], span)) for span in evidence):
-            reasons.append("The payment requirement depends on a condition that is still open.")
         payment_conflict = conflicting_payment_evidence(sources)
     if payment_conflict:
         evidence = validate_evidence([*candidate.evidence, *payment_conflict], source_index)

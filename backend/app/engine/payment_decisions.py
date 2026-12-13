@@ -7,8 +7,9 @@ from ..schemas.analysis import Source
 from ..schemas.extraction import CandidateQuote
 from .evidence_validator import CLAUSE_BREAK
 
-SERVICE = r"(?:(?:the|a|an|which)\s+)?(?:(?:specific|preferred|chosen)\s+)?(?:payment (?:provider|gateway|processor|service)|checkout (?:provider|gateway))"
-PROVIDER_ONLY = re.compile(
+ROLE = r"(?:provider|gateway|processor|service)"
+SERVICE = rf"(?:(?:the|a|an)\s+)?(?:(?:specific|preferred|chosen)\s+)?(?:payment|checkout)\s+{ROLE}(?:\s+(?:or|and)\s+(?:payment\s+)?{ROLE})*"
+LEGACY_PROVIDER_ONLY = re.compile(
     rf"(?:{SERVICE}\s+(?:(?:is|was|remains)\s+)?"
     r"(?:unspecified|not specified|not named|unclear|unknown|undecided|tbd|to be decided|yet to be selected|has not been selected)"
     rf"|(?:the (?:request|client) )?(?:does not specify|doesn't specify|does not name)\s+{SERVICE}"
@@ -18,7 +19,6 @@ PROVIDER_ONLY = re.compile(
 )
 CHANNEL = r"(?:(?P<channel>online|card|credit card|debit card)\s+)?payments?"
 ACTION = r"(?:accept|support|allow|enable|take|process|offer)"
-PAYMENT_CONDITION = re.compile(r"\b(?:if|unless|provided that|subject to)\b", re.I)
 ACTIVE = re.compile(
     rf"(?:(?:we|the (?:site|app|store|checkout))\s+(?:must|will|should)\s+)?"
     rf"(?:(?P<negative>do not|don't|not|never)\s+)?{ACTION}\s+(?:any\s+)?{CHANNEL}", re.I,
@@ -35,11 +35,11 @@ CUSTOMER = re.compile(
 PROHIBITION = re.compile(rf"(?P<negative>no)\s+{CHANNEL}(?:\s+(?:(?:is|are)\s+)?allowed)?", re.I)
 
 
-def provider_only_ambiguity(hint: str | None) -> bool:
-    """Recognize only hints whose entire statement concerns the service choice."""
+def legacy_provider_ambiguity(hint: str | None) -> bool:
+    """Preserve compatibility with model responses that omit ambiguity scope."""
     text = " ".join((hint or "").split()).rstrip(".?")
     text = re.sub(r"^online payments are (?:explicitly )?(?:requested|required), but ", "", text, flags=re.I)
-    return bool(PROVIDER_ONLY.fullmatch(text))
+    return bool(LEGACY_PROVIDER_ONLY.fullmatch(text))
 
 
 def _position(clause: str) -> tuple[str, bool] | None:

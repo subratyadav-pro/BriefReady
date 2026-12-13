@@ -7,6 +7,7 @@ from datetime import date
 from decimal import Decimal
 
 from ..config.categories import Category
+from ..config.feature_rules import OPEN_IMPLEMENTATION
 from ..schemas.analysis import Evidence, Source, SourceKind
 from ..schemas.extraction import RequirementCandidate
 from .evidence_validator import CLAUSE_BREAK, enclosing_clause
@@ -121,7 +122,7 @@ def assess_ambiguity(
         issues.append("The source asks a question and does not state a decision.")
     if any(VAGUE.search(text) or TENTATIVE.search(text) for text in texts):
         issues.append("The requirement or its evidence uses vague or tentative wording.")
-    if any(INCOMPLETE.search(text) for text in texts):
+    if any(INCOMPLETE.search(text) or OPEN_IMPLEMENTATION.match(text.strip()) for text in texts):
         issues.append("The specification leaves a required detail undecided.")
 
     conflict = bool(candidate.potential_conflict)
@@ -174,7 +175,7 @@ def assess_ambiguity(
         if len(linked_answers) > 1:
             issues.append(ANSWER_RECONCILIATION_REASON)
 
-    if candidate.ambiguity:
+    if candidate.ambiguity or candidate.ambiguity_scope:
         issues.append("The extraction flagged possible ambiguity that needs review.")
     if conflict:
         issues.append(CONTRADICTION_REASON)

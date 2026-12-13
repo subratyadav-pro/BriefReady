@@ -47,6 +47,11 @@ def test_extracts_with_gemini_and_preserves_source_and_schema():
         assert schema["properties"]["candidates"]["items"]["$ref"] == "#/$defs/RequirementCandidate"
         assert "pattern" not in schema["$defs"]["CandidateQuote"]["properties"]["quote"]
         assert "title" not in schema["$defs"]["CandidateQuote"]
+        scope = schema["$defs"]["RequirementCandidate"]["properties"]["ambiguity_scope"]
+        assert {"$ref": "#/$defs/AmbiguityScope"} in scope["anyOf"]
+        assert schema["$defs"]["AmbiguityScope"]["enum"] == ["decision", "implementation"]
+        assert "ambiguity_scope" in schema["$defs"]["RequirementCandidate"]["required"]
+        assert "default" not in scope
         candidate = {
             "category": "timeline", "statement": "Deliver by Friday.", "basis": "explicit",
             "evidence": [{"source_id": source.source_id, "quote": "Deliver by Friday."}],
@@ -62,6 +67,7 @@ def test_extracts_with_gemini_and_preserves_source_and_schema():
     provider = GeminiProvider(settings_, transport=httpx.MockTransport(respond))
     result = asyncio.run(extract_requirements([source], settings=settings_, provider=provider))
     assert result.candidates[0].category == "timeline"
+    assert result.candidates[0].ambiguity_scope is None
 
 
 def complete(handler, **overrides):

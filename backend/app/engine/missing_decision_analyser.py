@@ -8,18 +8,19 @@ from hashlib import sha256
 
 from ..config.categories import Category, CategoryRule, ProjectContext, category_rules
 from ..config.decision_rules import DECISIONS
+from ..config.feature_rules import standalone_implementation_choice
 from ..schemas.analysis import Clarification, Requirement, RequirementStatus, Source
-from ..schemas.extraction import CandidateBasis, CandidateQuote, RequirementCandidate
+from ..schemas.extraction import AmbiguityScope, CandidateBasis, CandidateQuote, RequirementCandidate
 from .ambiguity_detector import ANSWER_RECONCILIATION_REASON, NEGATION, TENTATIVE, deadline_values
 from .evidence_validator import CLAUSE_BREAK, enclosing_clause, index_sources, validate_evidence
-from .payment_decisions import provider_only_ambiguity
+from .payment_decisions import legacy_provider_ambiguity
 from .requirement_classifier import (
     DIRECT_SUPPORT_REASON, classify_candidate, classify_missing_decision,
 )
-from .source_assertions import explicit_source_assertion
+from .source_assertions import explicit_source_assertion, independently_stated_capability
 
 WEB_PROJECT = re.compile(r"\b(?:website|web site|web page|portfolio|landing page|online store|e[- ]commerce)\b", re.I)
-INTERFACE = re.compile(r"\b(?:dashboard|portal|user interface|mobile app|web app|admin panel)\b", re.I)
+INTERFACE = re.compile(r"\b(?:dashboard|portal|user interface|mobile app(?:lication)?|web app|admin panel)\b", re.I)
 COMMERCE = re.compile(r"\b(?:e[- ]commerce|online (?:store|shop|payments?)|card payments?|checkout|shopping cart)\b", re.I)
 SLOT_PREFIX = "decision:"
 SINGLE_CHOICE_SLOTS = {"payment_provider", "delivery_deadline", "budget"}
@@ -136,8 +137,15 @@ def analyse_missing_decisions(
 
     for candidate in candidates:
         evidence = validate_evidence(candidate.evidence, source_index)
+        if not evidence or candidate.basis == CandidateBasis.INFERRED:
+            continue
+        clauses = [(span, enclosing_clause(source_index[span.source_id], span).strip()) for span in evidence]
+        if standalone_implementation_choice(candidate.statement) and all(
+            standalone_implementation_choice(text) for _, text in clauses
+        ):
+            candidate = candidate.model_copy(update={"category": Category.CONSTRAINTS_INTEGRATIONS})
         available = slots[candidate.category]
-        if not available or not evidence or candidate.basis == CandidateBasis.INFERRED:
+        if not available:
             continue
         key = _slot(candidate, available, [span.quote for span in evidence])
         if key is None:
@@ -152,13 +160,23 @@ def analyse_missing_decisions(
             stable_key = _candidate_key(candidate)
             digest = sha256(stable_key.encode("utf-8")).hexdigest()[:24]
             identifier = f"extracted:{candidate.category.value}:{digest}"
-        if key == "payment_functionality" and provider_only_ambiguity(candidate.ambiguity) and any(
-            explicit_source_assertion(key, enclosing_clause(source_index[span.source_id], span).strip())
-            for span in evidence
-        ):
-            # The capability still goes through exact and semantic evidence checks.
-            # The provider choice has its own slot, question and blocker.
-            candidate = candidate.model_copy(update={"ambiguity": None})
+        implementation_warning = candidate.ambiguity_scope == AmbiguityScope.IMPLEMENTATION or (
+            candidate.ambiguity_scope is None and key == "payment_functionality"
+            and legacy_provider_ambiguity(candidate.ambiguity)
+        )
+        if implementation_warning and any(independently_stated_capability(key, text) for _, text in clauses):
+            update = {"ambiguity": None, "ambiguity_scope": None}
+            # The open choice is still found separately from its own source clause.
+            # Keep any evidence that could bear on the capability or a contradiction.
+            if candidate.potential_conflict is None:
+                standalone_choices = set()
+                retained = set()
+                for span, text in clauses:
+                    target = standalone_choices if standalone_implementation_choice(text) else retained
+                    target.add((span.source_id, span.quote))
+                separate = standalone_choices - retained
+                update["evidence"] = [quote for quote in candidate.evidence if (quote.source_id, quote.quote) not in separate]
+            candidate = candidate.model_copy(update=update)
         requirement = classify_candidate(
             candidate, sources, requirement_id=identifier, clarifications=clarifications,
             critical=bool(key and DECISIONS[key].critical),
@@ -167,7 +185,7 @@ def analyse_missing_decisions(
             if key is None:
                 continue
             recovered = None
-            if candidate.ambiguity is None and candidate.potential_conflict is None:
+            if candidate.ambiguity is None and candidate.ambiguity_scope is None and candidate.potential_conflict is None:
                 for span in evidence:
                     passage = enclosing_clause(source_index[span.source_id], span).strip()
                     if not explicit_source_assertion(key, passage):

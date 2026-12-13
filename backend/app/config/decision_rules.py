@@ -2,6 +2,7 @@
 
 import re
 from dataclasses import dataclass
+from .feature_rules import CAPABILITY_CUE, IMPLEMENTATION_CUE
 
 CONTENT_MATERIAL = (
     r"(?:(?:all|the|our|product|brand|website|launch|marketing)\s+)*"
@@ -38,7 +39,7 @@ DECISIONS = {
         "Deliverables", "What deliverables should be handed over at completion?",
         "Which deliverables should be included in the handover?",
         r"\b(?:deliverables?|handover|hand over|source code|documentation|deliver (?:a|an|the)\b|"
-        r"build (?:a|an|the)\b|CSV report|website|portal|application)\b",
+        r"build (?:a|an|the)\b|CSV report|website|portal|mobile app|application)\b",
     ),
     "required_pages": rule(
         "Required pages", "Which pages should the website include?",
@@ -49,7 +50,8 @@ DECISIONS = {
         "Core functionality", "What must users be able to do in the first release?",
         "Which behavior should the feature support?",
         r"\b(?:features?|functionality|users? (?:can|must|should)|log in|filter|search|export|"
-        r"approve|track|manage|generate|book|upload|download|register|reporting|sign in)\b",
+        r"approve|track|manage|generate|book|upload|download|register|reporting|sign in)\b"
+        rf"|{CAPABILITY_CUE}",
     ),
     "payment_functionality": rule(
         "Payment functionality", "Which payment methods and checkout behavior are required?",
@@ -73,7 +75,8 @@ DECISIONS = {
         "Technical constraints and integrations", "Which systems or technical constraints must the project support?",
         "Which integration or technical constraint should apply?",
         r"\b(?:integrat\w*|API|SSO|single sign-on|hosting|compliance|ERP|CRM|"
-        r"data residency|technology stack|database|platform constraint)\b",
+        r"data residency|technology stack|database|platform constraint)\b"
+        rf"|{IMPLEMENTATION_CUE}",
         critical=True,
     ),
     "delivery_deadline": rule(
