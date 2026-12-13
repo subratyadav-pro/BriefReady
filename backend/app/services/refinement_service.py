@@ -6,9 +6,10 @@ import re
 
 from ..config.categories import Category, category_rules
 from ..config.decision_rules import DECISIONS
+from ..config.feature_rules import FEATURE_CONDITION, IMPLEMENTATION_SUBJECT, OPEN_CHOICE
 from ..config.settings import Settings
 from ..engine.ambiguity_detector import (
-    ANSWER_RECONCILIATION_REASON, CALENDAR_DATE, CONTRADICTION_REASON, MONEY, SUPERSEDES, deadline_values,
+    ANSWER_RECONCILIATION_REASON, CALENDAR_DATE, CONTRADICTION_REASON, MONEY, SUPERSEDES, TENTATIVE, VAGUE, deadline_values,
 )
 from ..engine.clarification_history import ClarificationHistory
 from ..engine.clarification_question_generator import conflict_options, payment_provider_choice
@@ -26,6 +27,13 @@ from ..schemas.extraction import CandidateBasis, CandidateQuote, RequirementCand
 from ..schemas.requests import RefineRequest, RequirementEdit
 from .analysis_service import assemble_analysis, build_decisions
 from .llm_provider import LLMProvider
+
+OPEN_INTEGRATION = re.compile(rf"(?:the\s+)?(?P<topic>{IMPLEMENTATION_SUBJECT})\s+{OPEN_CHOICE}[.!]?", re.I)
+INTEGRATION_ANSWER = re.compile(
+    rf"use\s+(?P<value>[\w][\w -]{{1,85}}?)\s+(?:as|for)\s+(?:(?:the|our)\s+)?"
+    rf"(?P<topic>{IMPLEMENTATION_SUBJECT})[.!]?", re.I,
+)
+OPEN_INTEGRATION_VALUE = re.compile(r"^(?:an?|any|some)\b|\b(?:or|and|suitable|preferred|whatever|undecided|unspecified)\b", re.I)
 
 
 def _is_direct_value(answer: Clarification) -> bool:
@@ -241,6 +249,25 @@ def _resolve_conflict(item: Requirement, history: ClarificationHistory, answer: 
     })
 
 
+def _specified_integration(
+    item: Requirement, current: Requirement | None, history: ClarificationHistory, answers: Sequence[Clarification],
+) -> Requirement | None:
+    """A linked, definite answer can fill an explicitly open implementation choice."""
+    if (item.category != Category.CONSTRAINTS_INTEGRATIONS or item.status != RequirementStatus.UNCLEAR
+            or not item.evidence or len(answers) != 1 or _conflict(item) or (current and _conflict(current))):
+        return None
+    answer = answers[0]
+    text = answer.answer.strip()
+    selection = INTEGRATION_ANSWER.fullmatch(text)
+    if (selection is None or any(pattern.search(text) for pattern in (FEATURE_CONDITION, TENTATIVE, VAGUE))
+            or OPEN_INTEGRATION_VALUE.search(selection["value"])):
+        return None
+    if not all((match := OPEN_INTEGRATION.fullmatch(span.quote.strip()))
+               and match["topic"].casefold() == selection["topic"].casefold() for span in item.evidence):
+        return None
+    return _reclassify(item, text, history, [CandidateQuote(source_id=answer.source_id, quote=answer.answer)])
+
+
 def _refresh_answered(
     previous: Requirement, current: Requirement | None, history: ClarificationHistory, answers: Sequence[Clarification],
 ) -> Requirement:
@@ -252,6 +279,8 @@ def _refresh_answered(
 
     if corrected := _explicit_correction(previous, history, latest):
         return corrected
+    if selected := _specified_integration(previous, current, history, answers):
+        return selected
     if current is not None and any(span.source_id == latest.source_id for span in current.evidence):
         if (
             previous.id == f"{SLOT_PREFIX}payment_provider"
