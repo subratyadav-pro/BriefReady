@@ -4,7 +4,7 @@
 
 BriefReady helps clients, freelancers, and student and small development teams turn an informal project request into a reviewable plan. A message like “Build a modern online shop and deliver it ASAP” leaves the design, delivery date, and definition of done open. BriefReady identifies what the client actually said, shows where each detail came from, and asks questions that help the team agree on what to build before work starts.
 
-This repository contains the V1 release candidate. Use `release/v1.0` or `v1.0.0-rc.2` for the verified app. The local demo is ready, and hosted verification is pending.
+This repository contains the V1 release candidate. Use `release/v1.0` or `v1.0.0-rc.3` for the verified app. The local demo is ready, and hosted verification is pending.
 
 ## What you can do
 
@@ -204,11 +204,11 @@ npm test
 npm run build
 ```
 
-The verified release suite passed **350 offline checks**, including **276 backend tests and 18 frontend tests**, with **zero failures or skips**. Production builds passed in both live-capable and offline-only modes. The offline Chromium check observed zero API requests. Production-mode checks also verified CORS and signature validation after restarting with the same signing key.
+The release-correction suite passed **356 offline checks**, including **282 backend tests and 18 frontend tests**, with **zero failures or skips**. Production builds passed in both live-capable and offline-only modes. Offline checks included browser workflows, prior-analysis preservation, and signed snapshot integrity.
 
 The corrected engine’s latest live evaluation used **three Gemini requests** on independently labeled synthetic inputs. It matched **13/13 expected decisions** and **17/17 exact evidence spans**. The small evaluation covers selected scenarios. Raw extraction missed some expected facts, and these results cannot establish universal AI accuracy.
 
-A separate one-request manual-failure retest on the fix branch returned a partial bookstore analysis. The live response did not surface the registration conflict, so the fix remains outside the stable release. See the release assessment for the acceptance result.
+The final bookstore retest used one additional Gemini Free-tier request with repairs and retries disabled. It returned HTTP 200 in **3.393 seconds**, confirmed all eight expected capabilities, preserved both opposing checkout instructions in one unresolved decision, and returned **22/22 exact evidence spans**. See the release assessment for the earlier partial result and the offline replay.
 
 ## Security, privacy, and limitations
 

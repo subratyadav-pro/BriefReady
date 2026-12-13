@@ -14,7 +14,7 @@ from ..services.llm_provider import (
     ProviderTimeout,
     create_provider,
 )
-from .conflict_reconciliation import reconcile_conflict_evidence
+from .conflict_reconciliation import UNVERIFIED_CONFLICT_WARNING, reconcile_conflict_evidence
 from .evidence_validator import EvidenceValidationError, index_sources, validate_evidence
 
 PROMPT_FILE = Path(__file__).resolve().parents[1] / "prompts" / "extraction.txt"
@@ -97,5 +97,7 @@ def parse_candidates(
     links = {answer.source_id: answer.requirement_id for answer in clarifications}
     reconciled = reconcile_conflict_evidence(result.candidates, verified, source_index, links)
     output = ExtractionResult(candidates=reconciled)
-    output._incomplete = len(reconciled) < len(result.candidates)
+    output._incomplete = len(reconciled) < len(result.candidates) or any(
+        candidate.ambiguity == UNVERIFIED_CONFLICT_WARNING for candidate in reconciled
+    )
     return output

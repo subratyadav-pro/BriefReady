@@ -17,7 +17,7 @@ class EvidenceValidationError(ValueError):
 # A separately stated, open implementation choice does not qualify the capability.
 # Leave conditional or exclusion phrases in the same clause for the classifier.
 CLAUSE_BREAK = re.compile(
-    rf"[;\r\n]+|(?<=[.!?])\s+|(?:,\s+(?:(?:but|and)\s+)?|\s+(?:but|and)\s+|\s+[\u2013\u2014]\s+)"
+    rf"[;\r\n]+|(?<=[.!?])\s+|,\s+but\s+(?=I\s+(?:also\s+)?want\s+)|(?:,\s+(?:(?:but|and)\s+)?|\s+(?:but|and)\s+|\s+[\u2013\u2014]\s+)"
     rf"(?={OPEN_IMPLEMENTATION_CLAUSE}[ \t]*(?:[.!?;\r\n]|$))",
     re.IGNORECASE,
 )
