@@ -18,7 +18,7 @@ from .functional_groups import CORE_ID, group_core_decisions, is_core_id
 from .requirement_classifier import (
     DIRECT_SUPPORT_REASON, classify_candidate, classify_missing_decision,
 )
-from .source_assertions import explicit_source_assertion
+from .source_assertions import equivalent_deliverable, explicit_source_assertion
 
 WEB_PROJECT = re.compile(r"\b(?:website|web site|web page|portfolio|landing page|online store|e[- ]commerce)\b", re.I)
 INTERFACE = re.compile(r"\b(?:dashboard|portal|user interface|mobile app(?:lication)?|web app|admin panel)\b", re.I)
@@ -165,6 +165,12 @@ def analyse_missing_decisions(
         clauses = [(span, enclosing_clause(source_index[span.source_id], span).strip()) for span in evidence]
         cited = [text for _, text in clauses]
         action = independently_routed_action(candidate.statement, cited)
+        if candidate.category == Category.FUNCTIONAL_FEATURES and action is None:
+            deliverable = equivalent_deliverable(candidate.statement, cited)
+            if deliverable:
+                # The fallback deliverable and the mislabeled candidate are the same source decision.
+                candidate = candidate.model_copy(update={"category": Category.DELIVERABLES, "statement": deliverable})
+                action = "deliverables"
         if action in slots[Category.FUNCTIONAL_FEATURES]:
             candidate = candidate.model_copy(update={"category": Category.FUNCTIONAL_FEATURES})
         if standalone_implementation_choice(candidate.statement) and all(

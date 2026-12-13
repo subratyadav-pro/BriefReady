@@ -65,6 +65,14 @@ export function clientQuestion(question, item) {
   if (item && hasConflict(item) && question.text.startsWith('We found two conflicting instructions.')) {
     return question.text;
   }
+  if (item?.reason.includes('only one side of the reported disagreement') && question.text.startsWith('You wrote ')) {
+    return question.text;
+  }
+  if (item?.category === 'constraints_integrations' && item.evidence.length
+    && /^(Which service should|How should notifications|Which sign-in method|Which platform|Which database|Which file format)/.test(question.text)
+    && item.id !== 'decision:payment_provider') {
+    return question.text;
+  }
   const subject = topic(item);
   if (!subject) return question.text;
   return askAbout(item, subject);

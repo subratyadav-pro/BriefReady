@@ -479,6 +479,40 @@ def test_newly_extracted_earlier_action_does_not_take_an_established_id(monkeypa
     assert set(after.readiness.blocker_ids) == set(before.readiness.blocker_ids) - {provider_id}
 
 
+def test_recovers_conflict_and_asks_specific_questions_without_duplicate_confirmations(monkeypatch, offline_provider):
+    portal = "Build a dispatch dashboard."
+    positive, negative = "Staff must archive delivery reports.", "Staff must not archive delivery reports."
+    feature, service = "Send handoff notifications.", "The notification delivery service is undecided."
+    text = f"{portal} 📦\n{positive} {negative} {feature} {service}"
+
+    async def complete(*, source_data, **_):
+        source, = json.loads(source_data)["sources"]
+        return json.dumps({"candidates": [
+            {"statement": quote, "category": category, "basis": "explicit", "ambiguity": None,
+             "potential_conflict": "Report handling disagrees." if quote in (positive, negative) else None,
+             "evidence": [{"source_id": source["source_id"], "quote": quote}]}
+            for quote, category in ((portal, "functional_features"), (portal, "deliverables"),
+                                    (positive, "functional_features"), (negative, "functional_features"),
+                                    (feature, "functional_features"), (service, "constraints_integrations"))
+        ]})
+
+    monkeypatch.setattr(offline_provider, "complete", complete)
+    received = analyze(text)
+    portal_rows = [item for item in received.requirements if item.requirement == portal]
+    assert len(portal_rows) == 1 and portal_rows[0].category == "deliverables"
+    conflict = next(item for item in received.requirements if positive in item.requirement)
+    assert conflict.status == "unclear"
+    assert {span.quote for span in conflict.evidence} == {positive, negative}
+    assert all(text[span.start:span.end] == span.quote for item in received.requirements for span in item.evidence)
+    questions = {q.requirement_id: q.text for q in received.questions}
+    assert positive in questions[conflict.id] and negative in questions[conflict.id]
+    assert questions["decision:constraints_or_integrations"] == "Which service should send the notifications?"
+    assert next(item for item in received.requirements if item.requirement == feature).status == "confirmed"
+    tampered = received.model_copy(update={"brief": "Tampered brief"})
+    response = refine(tampered, edits=[{"requirement_id": conflict.id, "review_status": "verified"}])
+    assert response.status_code == 400 and response.json()["error"]["code"] == "invalid_snapshot"
+
+
 @pytest.mark.parametrize(("upstream", "status", "code", "stage"), [
     (503, 502, "provider_unavailable", "unspecified"),
     (429, 429, "rate_limited", "unspecified"),
