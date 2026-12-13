@@ -8,12 +8,12 @@ from ..config.categories import Category, category_rules
 from ..config.decision_rules import DECISIONS
 from ..config.settings import Settings
 from ..engine.ambiguity_detector import (
-    ANSWER_RECONCILIATION_REASON, CALENDAR_DATE, MONEY, SUPERSEDES, deadline_values,
+    ANSWER_RECONCILIATION_REASON, CALENDAR_DATE, CONTRADICTION_REASON, MONEY, SUPERSEDES, deadline_values,
 )
 from ..engine.clarification_history import ClarificationHistory
 from ..engine.evidence_validator import index_sources, validate_evidence
 from ..engine.missing_decision_analyser import SLOT_PREFIX, DecisionAnalysis, infer_project_context
-from ..engine.requirement_classifier import DIRECT_SUPPORT_REASON, classify_candidate
+from ..engine.requirement_classifier import DIRECT_SUPPORT_REASON, OPPOSITE_STATEMENT_REASON, classify_candidate
 from ..schemas.analysis import Analysis, Clarification, Origin, Requirement, RequirementStatus, ReviewStatus
 from ..schemas.extraction import CandidateBasis, CandidateQuote, RequirementCandidate
 from ..schemas.requests import RefineRequest, RequirementEdit
@@ -184,6 +184,20 @@ def _is_source_fallback(item: Requirement) -> bool:
     return bool(rule and item.status != RequirementStatus.CONFIRMED and item.requirement == rule.title)
 
 
+def _only_reinterprets_confirmed_evidence(old: Requirement, candidate: Requirement) -> bool:
+    if old.status != RequirementStatus.CONFIRMED or candidate.status != RequirementStatus.UNCLEAR:
+        return False
+    if any(reason in candidate.reason for reason in (
+        CONTRADICTION_REASON, OPPOSITE_STATEMENT_REASON, ANSWER_RECONCILIATION_REASON,
+    )):
+        return False
+    return all(
+        any(prior.source_id == span.source_id and prior.start <= span.start and span.end <= prior.end
+            for prior in old.evidence)
+        for span in candidate.evidence
+    )
+
+
 def _reconcile(
     previous: Sequence[Requirement], current: Sequence[Requirement],
     history: ClarificationHistory, new_answers: Sequence[Clarification],
@@ -209,6 +223,7 @@ def _reconcile(
         elif (
             old.origin == Origin.USER or candidate is None or _is_source_fallback(candidate)
             or (prior_clarifications and prior_clarifications.isdisjoint(span.source_id for span in candidate.evidence))
+            or _only_reinterprets_confirmed_evidence(old, candidate)
         ):
             item = _carry_forward(old, history)
         elif candidate.requirement == old.requirement and candidate.status == old.status:

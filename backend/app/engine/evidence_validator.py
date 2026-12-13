@@ -3,7 +3,7 @@
 from collections.abc import Mapping, Sequence
 import re
 
-from ..config.feature_rules import OPEN_IMPLEMENTATION_CLAUSE
+from ..config.feature_rules import COMMITMENT_PREFIX, FEATURE_CONDITION, OPEN_IMPLEMENTATION_CLAUSE, functional_decision
 from ..schemas.analysis import Evidence, Source
 from ..schemas.extraction import CandidateQuote
 
@@ -19,6 +19,26 @@ CLAUSE_BREAK = re.compile(
     rf"(?={OPEN_IMPLEMENTATION_CLAUSE}[ \t]*(?:[.!?;\r\n]|$))",
     re.IGNORECASE,
 )
+CONJUNCTION = re.compile(r"(?:,\s*|\s+)(?:and|but)\s+", re.I)
+
+
+def decision_passages(text: str):
+    """Split distinct main actions while keeping a condition with its own action."""
+    start = 0
+    for boundary in (*CLAUSE_BREAK.finditer(text), None):
+        end = boundary.start() if boundary else len(text)
+        passage = text[start:end]
+        if not FEATURE_CONDITION.match(passage.lstrip()):
+            for joint in CONJUNCTION.finditer(passage):
+                left = passage[:joint.start()].strip()
+                right = passage[joint.end():].strip()
+                left_key, right_key = functional_decision(left), functional_decision(right)
+                if left_key and right_key and left_key != right_key and COMMITMENT_PREFIX.match(right):
+                    yield start, start + joint.start()
+                    start += joint.end()
+                    break
+        yield start, end
+        start = boundary.end() if boundary else end
 
 
 def index_sources(sources: Sequence[Source]) -> dict[str, Source]:
@@ -54,10 +74,10 @@ def validate_evidence(
 def enclosing_clause(source: Source, span: Evidence) -> str:
     """Keep nearby qualifiers, including any negation outside the quoted span."""
     start, end = 0, len(source.text)
-    for boundary in CLAUSE_BREAK.finditer(source.text):
-        if boundary.end() <= span.start:
-            start = boundary.end()
-        elif boundary.start() >= span.end:
-            end = boundary.start()
+    for left, right in decision_passages(source.text):
+        if left <= span.start < right:
+            start = left
+        if left < span.end <= right:
+            end = right
             break
     return source.text[start:end]

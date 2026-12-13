@@ -3,7 +3,7 @@
 import re
 
 from ..config.decision_rules import CONTENT_MATERIAL
-from ..config.feature_rules import FEATURE_CONDITION, MOBILE_DELIVERABLE, feature_directive
+from ..config.feature_rules import FEATURE_CONDITION, MOBILE_DELIVERABLE, PAYMENT_ASSERTION, feature_directive
 from .ambiguity_detector import CALENDAR_DATE, NEGATION, TENTATIVE, deadline_values
 from .evidence_validator import CLAUSE_BREAK
 
@@ -19,12 +19,7 @@ ASSERTIONS = {
         r"(?:must|can|should be able to|need to)\s+(?:search|filter|export|approve|track|book|"
         r"upload|download|register|manage|view|edit|submit|authorize)\b", re.I,
     ),
-    "payment_functionality": re.compile(
-        r"^(?:(?:(?:the (?:site|app|store)|we)\s+)?(?:(?:must|will)\s+)?(?:accept|support|enable|allow|take|process|offer)\s+"
-        r"(?:(?:online|card|credit card|debit card)\s+){0,2}payments?\b|"
-        r"(?:customers?|shoppers?|users?)\s+(?:must(?: be able to)?|can|should be able to)\s+pay\s+(?:online|by card)\b|"
-        r"(?:online|card) payments?\s+(?:is|are)\s+required\b)", re.I,
-    ),
+    "payment_functionality": PAYMENT_ASSERTION,
     "delivery_deadline": re.compile(
         rf"^(?:deliver(?:y)? (?:by|on|before)|(?:the )?deadline is|launch (?:by|on)|ship by)\s+"
         rf"(?:{CALENDAR_DATE.pattern})[.!]?\s*$", re.I,

@@ -8,7 +8,7 @@ from ..config.feature_rules import FEATURE_CONDITION, MOBILE_DELIVERABLE
 from ..schemas.analysis import Clarification, Origin, Requirement, RequirementStatus, ReviewStatus, Source
 from ..schemas.extraction import CandidateBasis, RequirementCandidate
 from .ambiguity_detector import NEGATION, assess_ambiguity
-from .evidence_validator import CLAUSE_BREAK, enclosing_clause, index_sources, validate_evidence
+from .evidence_validator import decision_passages, enclosing_clause, index_sources, validate_evidence
 from .payment_decisions import conflicting_payment_evidence
 
 TOKEN = re.compile(r"\d+(?:[.,:/-]\d+)*|[^\W\d_]+(?:['’][^\W\d_]+)?|[<>=$\u20b9\u20ac\u00a3\u2264\u2265]", re.UNICODE)
@@ -35,7 +35,8 @@ def _has_opposite_statement(statement: str, sources: Sequence[Source]) -> bool:
         bool(NEGATION.search(clause)) != negative
         and _contains(_words(NEGATION.sub("", clause)), proposition)
         for source in sources
-        for clause in CLAUSE_BREAK.split(source.text)
+        for start, end in decision_passages(source.text)
+        for clause in (source.text[start:end],)
     )
 
 
