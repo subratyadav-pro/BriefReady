@@ -20,9 +20,11 @@ Use the verified release commit and warm the backend. Start by showing this synt
 - Open **Answer important questions** and inspect the original archive quotations. Choose the intended instruction and add an exact date such as `Deliver by 2027-06-01.` to the deadline question. Review the batch first. The verified choice and direct date path can run without a provider call. If showing a provider-backed answer instead, use the notification-service question and budget for the additional request before sending it.
 - Verify the new revision and earlier answers. Compare readiness and unresolved items. Open the new brief, edit a checklist line, copy it, and download the Markdown. Keep the result in the same tab until finished.
 
-The merged-baseline live diagnostic and the corrected offline replay are separate records. Refer to the [release assessment](V1-release.md) for the exact results.
+The earlier live diagnostic, corrected offline replay and fresh three-request acceptance are separate records. Refer to the [release assessment](V1-release.md) for the exact results. The three-request acceptance budget has been consumed. Rehearse with the example until further Gemini use is authorized.
 
 ## Offline fallback
+
+The [offline hosting build](deployment.md#deploy-the-offline-demonstration-on-vercel) offers the same built-in example over HTTPS once deployed. It needs no backend or provider credentials. For a local demo, follow these steps.
 
 1. Start the frontend and select **Try an example**. Point out the banner that says the bookshop detail and answers are made up. The example runs without any provider or backend connection.
 2. On the review screen, highlight the original words for payments, show what remains unclear, and explain why the payment service is a separate decision.

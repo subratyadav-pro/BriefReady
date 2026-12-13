@@ -13,10 +13,11 @@ export default function LandingPage({ onStart, onExample }) {
         <h1 id="landing-title">Turn your idea into a clear project brief.</h1>
         <p>When an idea is spread across messages or still taking shape, it’s hard to know where to start. BriefReady helps you see what’s clear, answer what’s missing, and share a plan everyone can work from.</p>
         <div className="button-row landing-actions">
-          <button type="button" className="button button-primary" onClick={onStart}>Start planning my project <span aria-hidden="true">↗</span></button>
-          <button type="button" className="button" onClick={onExample}>Try an example</button>
+          {onStart && <button type="button" className="button button-primary" onClick={onStart}>Start planning my project <span aria-hidden="true">↗</span></button>}
+          <button type="button" className={onStart ? 'button' : 'button button-primary'} onClick={onExample}>Try an example</button>
         </div>
-        <p className="landing-note">The example uses made-up details and sends nothing to the AI service.</p>
+        <p className="landing-note">{onStart ? 'The example uses made-up details and sends nothing to the AI service.'
+          : 'Offline demonstration. Explore a made-up bookshop project without sending data to an AI service.'}</p>
       </div>
       <aside className="landing-preview" aria-label="A preview of a bookshop project plan">
         <div className="preview-title"><span>Example project</span><strong>Neighborhood bookshop</strong></div>

@@ -1,6 +1,6 @@
 # Deploy BriefReady V1 for a controlled demonstration
 
-Use `release/v1.0` from `subratyadav-pro/BriefReady`. Record the full Git commit before deploying and verify that both hosts built that commit. Each hosted web address may be publicly reachable. Get explicit deployment approval before connecting an account, importing a project or creating a service. Use synthetic input and share the links only with the intended demo audience.
+Use `release/v1.0` from `subratyadav-pro/BriefReady`. Record the full Git commit before deploying and verify that each host built that commit. The safe free hosting path is the offline demonstration below. Live hosted analysis requires access controls on the backend itself because the Render web service URL can be reached directly.
 
 ## Free-tier eligibility and limits
 
@@ -8,7 +8,18 @@ Use `release/v1.0` from `subratyadav-pro/BriefReady`. Record the full Git commit
 - **Render Free** provides 750 instance hours per workspace per month, spins down after 15 minutes without inbound traffic, and typically takes about a minute to wake. The filesystem is ephemeral and included bandwidth and build minutes also apply. Use a Free instance without adding a payment method. [Render Free limits](https://render.com/docs/free)
 - **Gemini** uses `gemini-3.5-flash-lite` with standard text input and output under the Developer API Free tier. The Google project attached to the key must have billing disabled. Confirm its actual quotas and region eligibility in Google AI Studio. The values below cap BriefReady's usage and cannot reserve or increase Google quota. [Gemini pricing](https://aistudio.google.com/docs/pricing#gemini-3.5-flash-lite) · [Gemini rate limits](https://aistudio.google.com/docs/rate-limits)
 
-## 1. Set up the Render backend
+## Deploy the offline demonstration on Vercel
+
+1. Open [Vercel login](https://vercel.com/login) and sign in with GitHub yourself. Open **Add New → Project**, select `subratyadav-pro/BriefReady`, and grant access only to that repository if prompted. Use the Hobby workspace where eligible.
+2. Select `release/v1.0` as the production branch and verify its commit in the deployment screen. Set **Root Directory** to `frontend`, **Framework Preset** to **Vite**, and **Node.js Version** to `24.x`. Use `npm ci`, `npm run build` and `dist` for install, build and output. If import would deploy a different branch, use an authorized manual deployment from the verified branch.
+3. In **Environment Variables**, set `VITE_OFFLINE_DEMO=true` and leave `VITE_API_BASE_URL` unset for the environments you plan to deploy. The build rejects a conflicting backend URL. Render and Gemini credentials are unnecessary for this path. Select **Deploy**, then provide the deployment URL for automated hosted QA.
+4. The page should say **Offline demonstration**, offer **Try an example**, and let a visitor inspect evidence, update the example through a supported clarification, and edit, copy and download the brief and checklist. Network inspection should show no requests to the BriefReady API or Gemini.
+
+If you want to restrict who sees the offline example, Vercel now offers **Vercel Authentication → All Deployments** on every plan. Frontend access control leaves any separate Render URL unaffected. [Vercel production protection announcement](https://vercel.com/changelog/protect-production-deployments-for-free-on-every-plan) · [Render web service addresses](https://render.com/docs/web-services)
+
+## 1. Set up a protected Render backend
+
+Keep the Gemini credential out of any Render service reachable without authorization. Before provisioning the live configuration, establish and verify a backend access control that guards both `/api/analyze` and `/api/refine`, including direct requests to the provider-generated Render hostname. The V1 limiter and CORS policy cannot provide that protection. Use the offline deployment if a protected backend is unavailable. [Render Free service limits](https://render.com/docs/free)
 
 1. After deployment approval, create or sign into a Render account, connect GitHub and grant access to the BriefReady repository. In the dashboard select **New → Web Service** → the BriefReady repository.
 2. Select the `release/v1.0` branch, **Python** runtime and **Free** instance. Set **Root Directory** to `backend`. Turn **Auto-Deploy** off. The repository's `render.yaml` records equivalent settings for teams using a Blueprint.
@@ -39,7 +50,7 @@ Use `release/v1.0` from `subratyadav-pro/BriefReady`. Record the full Git commit
 
 For a new signing key, run `Set-Clipboard -Value (python -c "import secrets; print(secrets.token_urlsafe(48))")` in a private PowerShell session, paste directly into Render's secret field, then clear the clipboard. Keep a private backup if your team needs recovery. Changing the key invalidates existing snapshots. Keep both keys out of source files, logs and frontend settings. [Render environment variables](https://render.com/docs/configure-environment-variables) · [Python version configuration](https://render.com/docs/python-version)
 
-4. If the Vercel origin is still unknown, temporarily enter `https://frontend-not-configured.example.org`, then replace it with the exact assigned Vercel origin before using live analysis in the browser. Save the environment and deploy the named release commit. Wait for Render's status to become **Live**. Visit `https://<service>.onrender.com/api/health` and expect `200` with `{"status":"ok"}`. This checks the process, not the provider credential.
+4. Set the exact frontend origin after assigning it. Verify unauthenticated requests are blocked before supplying the key to the protected service. Save the environment and deploy the named release commit. Wait for Render's status to become **Live**. Visit the health endpoint and expect `200` with `{"status":"ok"}`. This checks whether the process responds.
 5. Record the Render HTTPS origin without `/api`. One worker and one instance preserve the meaning of in-memory quota and duplicate-request limits. The counters reset on every process restart or Free-instance wake. Requests sharing a reverse-proxy peer address may share the client allowance. The process intentionally ignores forwarded IP headers. CORS controls browser origins and provides no authentication against direct callers.
 
 ## 2. Set up the Vercel frontend
