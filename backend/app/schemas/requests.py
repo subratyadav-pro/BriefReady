@@ -3,7 +3,8 @@ from typing import Annotated, Self
 from pydantic import Field, model_validator
 
 from .analysis import (
-    MAX_ANSWERS, Analysis, ClarificationAnswer, ContractModel, RequestText, ReviewStatus, ScopePriority, Text,
+    MAX_ANSWERS, Analysis, ClarificationAnswer, ConflictResolution, ContractModel,
+    RequestText, ReviewStatus, ScopePriority, Text,
 )
 
 
@@ -46,4 +47,17 @@ class RefineRequest(ContractModel):
         if any(answer.question_id is not None and question_targets.get(answer.question_id) != answer.requirement_id
                for answer in self.answers):
             raise ValueError("A linked question must belong to the answered requirement.")
+        questions = {question.id: question for question in self.previous.questions}
+        for answer in self.answers:
+            if answer.resolution is None:
+                continue
+            question = questions.get(answer.question_id)
+            if question is None or not question.conflict_evidence:
+                raise ValueError("A resolution must reference a current conflict question.")
+            if answer.resolution == ConflictResolution.SOURCE and not any(
+                span.quote == answer.answer for span in question.conflict_evidence
+            ):
+                raise ValueError("Choose one of the original instructions for this conflict.")
+            if sum(entry.requirement_id == answer.requirement_id for entry in self.answers) > 1:
+                raise ValueError("Send only one resolution for each conflict.")
         return self

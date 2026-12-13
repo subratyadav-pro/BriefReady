@@ -38,7 +38,7 @@ async def build_clarification_plan(
     provider: LLMProvider | None = None, context: ProjectContext | None = None,
 ) -> ClarificationPlan:
     decisions = await build_decisions(history, settings=settings, provider=provider, context=context)
-    return ClarificationPlan(decisions, generate_clarification_questions(decisions.requirements))
+    return ClarificationPlan(decisions, generate_clarification_questions(decisions.requirements, history.answers, history.sources))
 
 
 async def build_analysis(
@@ -59,7 +59,7 @@ def assemble_analysis(
     history: ClarificationHistory, decisions: DecisionAnalysis, *, analysis_id: str | None, revision: int,
 ) -> Analysis:
     requirements = decisions.requirements
-    questions = generate_clarification_questions(requirements)
+    questions = generate_clarification_questions(requirements, history.answers, history.sources)
     readiness = calculate_readiness(decisions)
     return Analysis(
         analysis_id=analysis_id if analysis_id is not None else str(uuid4()),

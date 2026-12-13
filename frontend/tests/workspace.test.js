@@ -29,6 +29,28 @@ test('guided questions put the project goal and scope before implementation bloc
   assert.deepEqual(signed.questions.map(({ id }) => id), original);
 });
 
+test('guidance puts the unresolved payment capability before selecting a payment service', () => {
+  const provider = { id: 'provider', requirement_id: 'decision:payment_provider', priority: 'critical' };
+  const feature = { id: 'pay', requirement_id: 'decision:payment_functionality', priority: 'normal' };
+  const conflict = { id: 'other', requirement_id: 'conflicting-action', priority: 'normal', conflict_evidence: [{}, {}] };
+  assert.deepEqual(orderedQuestions([provider, feature, conflict]).map(({ id }) => id), ['other', 'pay', 'provider']);
+  assert.deepEqual(orderedQuestions([provider, conflict]).map(({ id }) => id), ['other', 'provider']);
+});
+
+test('suggestions fit the project and a chosen instruction is submitted only after review', () => {
+  const pages = { id: 'pages', requirement_id: 'decision:required_pages' };
+  const conflict = { id: 'archive', requirement_id: 'archive-records', conflict_evidence: [{}, {}] };
+  const original = (text) => [{ kind: 'original', text }];
+  assert.deepEqual(suggestedAnswers(pages, false, original('Build a shop.')), ['Home, Catalog, and Checkout.']);
+  assert.deepEqual(suggestedAnswers(pages, false, original('Build a portfolio.')), ['Home, About, and Contact.']);
+  assert.deepEqual(suggestedAnswers({ ...pages, follow_up: true }, false), []);
+  assert.deepEqual(suggestedAnswers(conflict, true), []);
+  const drafts = { archive: 'Keep older reports.', pages: 'Home and Contact.' };
+  assert.deepEqual(answersForReview([conflict, pages], drafts, { pages: 'skipped' }, { archive: 'source' }), [
+    { question_id: 'archive', requirement_id: 'archive-records', answer: 'Keep older reports.', resolution: 'source' },
+  ]);
+});
+
 test('only explicit and non-deferred drafts are included in the answer batch', () => {
   const provider = signed.questions.find(({ requirement_id }) => requirement_id === 'decision:payment_provider');
   const date = signed.questions.find(({ requirement_id }) => requirement_id === 'decision:delivery_deadline');

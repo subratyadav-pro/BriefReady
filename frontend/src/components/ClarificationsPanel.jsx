@@ -30,15 +30,38 @@ function QuestionWording({ text, question, onSave, onCopy, busy }) {
   </details>;
 }
 
-function QuestionCard({ question, item, label, value, status, editable, busy, demo, setAnswer, defer, editQuestion, copyQuestion }) {
-  const choices = demo ? [demo.answer] : suggestedAnswers(question, /contradiction|conflict|reconciliation|opposite/i.test(item?.reason ?? ''));
+function ConflictChoices({ evidence, choice, disabled, choose, onSource }) {
+  return <div className="conflict-options" aria-label="Conflicting instructions">
+    {evidence.map((span, index) => <figure key={`${span.source_id}:${span.start}`}>
+      <figcaption>Instruction {index + 1}</figcaption>
+      <blockquote>{span.quote}</blockquote>
+      <div className="button-row">
+        {choose && <button type="button" className="button button-small" disabled={disabled}
+          aria-pressed={choice === span.quote} onClick={() => choose(span.quote)}>Use instruction {index + 1}</button>}
+        <button type="button" className="button button-quiet button-small" disabled={disabled}
+          onClick={() => onSource(span.source_id)}>See source</button>
+      </div>
+    </figure>)}
+  </div>;
+}
+
+function QuestionCard({ question, item, label, value, status, editable, busy, demo, sources, previous,
+  resolution, setAnswer, defer, editQuestion, copyQuestion, onSource }) {
+  const conflict = question.conflict_evidence;
+  const choices = demo ? [demo.answer] : suggestedAnswers(question,
+    /contradiction|conflict|reconciliation|opposite/i.test(item?.reason ?? ''), sources, previous?.answer);
   return <article className="question-card">
     <div className="question-meta">
       <StatusBadge status={question.priority} />
       <span className="muted">{item && detailTitle(item)}</span>
     </div>
-    <h3 id={`heading-${question.id}`} tabIndex={-1}><label htmlFor={editable ? `answer-${question.id}` : undefined}>{label}</label></h3>
-    <p id={`why-${question.id}`} className="requirement-reason">{questionWhy(item)}</p>
+    <h3 id={`heading-${question.id}`} tabIndex={-1}>{conflict ? 'We found two conflicting instructions. Which should we follow?'
+      : <label htmlFor={editable ? `answer-${question.id}` : undefined}>{label}</label>}</h3>
+    <p id={`why-${question.id}`} className="requirement-reason">{questionWhy(item, question)}</p>
+    {previous && <details className="previous-answer"><summary>See your last answer to this question</summary>
+      <p>{previous.answer}</p></details>}
+    {conflict && <ConflictChoices evidence={conflict} choice={resolution === 'source' ? value : ''} disabled={busy}
+      choose={editable ? (text) => setAnswer(text, 'source') : null} onSource={onSource} />}
     {editable && <div className="answer-input">
       {!!choices.length && <div className="suggestion-list" aria-label="Suggested answers">
         {!demo && <p className="muted">Start with a suggestion if it fits your project.</p>}
@@ -47,9 +70,11 @@ function QuestionCard({ question, item, label, value, status, editable, busy, de
           {demo ? 'Use example answer' : choice}
         </button>)}
       </div>}
+      {conflict && <label className="custom-resolution" htmlFor={`answer-${question.id}`}>
+        Or write the instruction the team should follow</label>}
       <textarea rows={3} id={`answer-${question.id}`} aria-describedby={`why-${question.id} count-${question.id}`}
         value={value} disabled={busy || Boolean(demo)} placeholder={demo ? 'Choose the example answer above.' : 'Type your own answer…'}
-        aria-invalid={characterCount(value) > ANSWER_LIMIT} onChange={(event) => setAnswer(event.target.value)} />
+        aria-invalid={characterCount(value) > ANSWER_LIMIT} onChange={(event) => setAnswer(event.target.value, conflict ? 'custom' : undefined)} />
       <div className="request-meta">
         <span id={`count-${question.id}`} className={characterCount(value) > ANSWER_LIMIT ? 'field-error' : 'muted'}>
           {characterCount(value).toLocaleString('en-US')} / 2,000 characters
@@ -71,16 +96,18 @@ export default function ClarificationsPanel({ analysis, drafts, setDraft, onSubm
   const [activeId, setActiveId] = useState(null);
   const [deferred, setDeferred] = useState({});
   const [wording, setWording] = useState({});
-  const { clarifications, requirements } = analysis;
-  const questions = orderedQuestions(analysis.questions);
+  const [resolutions, setResolutions] = useState({});
+  const { clarifications, requirements, sources } = analysis;
+  const questions = orderedQuestions(analysis.questions, requirements);
   const byId = new Map(requirements.map((item) => [item.id, item]));
-  const answers = answersForReview(questions, drafts, deferred);
+  const priorAnswers = new Map(clarifications.map((answer) => [answer.requirement_id, answer]));
+  const answers = answersForReview(questions, drafts, deferred, resolutions);
   const remaining = ANSWER_SESSION_LIMIT - clarifications.length;
   const overLimit = answers.length > remaining || answers.some((item) => characterCount(item.answer) > ANSWER_LIMIT);
   const position = Math.max(0, questions.findIndex(({ id }) => id === (activeId ?? demo?.questionId)));
   const current = questions[position];
   const label = (question) => wording[question.id] ?? clientQuestion(question, byId.get(question.requirement_id));
-  const answeredById = new Map(answers.map((item) => [item.question_id, item.answer]));
+  const answeredById = new Map(answers.map((item) => [item.question_id, item]));
 
   function openReview() {
     setView('review');
@@ -107,6 +134,7 @@ export default function ClarificationsPanel({ analysis, drafts, setDraft, onSubm
       setView('guided');
       setActiveId(null);
       setDeferred({});
+      setResolutions({});
       requestAnimationFrame(() => document.getElementById('clarifications-title')?.focus());
     }
   }
@@ -120,14 +148,15 @@ export default function ClarificationsPanel({ analysis, drafts, setDraft, onSubm
     return <QuestionCard key={question.id} question={question} item={byId.get(question.requirement_id)}
       label={label(question)} value={drafts[question.id] ?? ''} status={deferred[question.id]}
       editable={remaining > 0 && (!demo || demo.questionId === question.id && analysis.revision === 1)}
-      demo={demo} busy={busy}
-      setAnswer={(value) => {
+      demo={demo} busy={busy} sources={sources} previous={priorAnswers.get(question.requirement_id)}
+      resolution={resolutions[question.id]} onSource={(id) => onSource(id, question.requirement_id)}
+      setAnswer={(value, resolution) => {
         setDeferred((old) => ({ ...old, [question.id]: undefined }));
+        setResolutions((old) => ({ ...old, [question.id]: resolution }));
         setDraft(question.id, value);
       }}
       defer={(status) => {
         setDeferred((old) => ({ ...old, [question.id]: status }));
-        setDraft(question.id, '');
         if (view === 'guided') advance();
       }}
       editQuestion={(value) => {
@@ -174,7 +203,10 @@ export default function ClarificationsPanel({ analysis, drafts, setDraft, onSubm
         {!demo && answers.length > 0 && <p className="quiet-note">An external AI service may process the answers you send. Share only what the project needs.</p>}
         {answers.length > 0 && <ul>{questions.filter(({ id }) => answeredById.has(id)).map((question) => <li key={question.id}>
           <strong>{label(question)}</strong>
-          <p>{answeredById.get(question.id)}</p>
+          {answeredById.get(question.id).resolution && <p className="muted">{
+            answeredById.get(question.id).resolution === 'source' ? 'Chosen instruction' : 'Your replacement instruction'
+          }</p>}
+          <p>{answeredById.get(question.id).answer}</p>
           <button type="button" className="button button-small" disabled={busy} onClick={() => showQuestion(questions.indexOf(question))}>Change answer</button>
         </li>)}</ul>}
         {questions.some(({ id }) => deferred[id]) && <details className="deferred-review">
@@ -199,6 +231,7 @@ export default function ClarificationsPanel({ analysis, drafts, setDraft, onSubm
           <strong>{byId.has(item.requirement_id) ? detailTitle(byId.get(item.requirement_id)) : 'Earlier project detail'}</strong>
           <button className="button button-small" onClick={() => onSource(item.source_id, item.requirement_id)} type="button">See answer <span aria-hidden="true">↗</span></button>
         </div>
+        {item.resolution && <span className="muted">{item.resolution === 'source' ? 'Chosen instruction' : 'Replacement you proposed'}</span>}
         <p>{item.answer}</p>
       </li>)}</ol> : <p className="muted">No answers have been recorded.</p>}
     </div>

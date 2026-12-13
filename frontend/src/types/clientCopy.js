@@ -62,6 +62,7 @@ export function detailTitle(item) {
 }
 
 export function clientQuestion(question, item) {
+  if (question.conflict_evidence || question.follow_up) return question.text;
   if (item && hasConflict(item) && question.text.startsWith('We found two conflicting instructions.')) {
     return question.text;
   }
@@ -78,7 +79,15 @@ export function clientQuestion(question, item) {
   return askAbout(item, subject);
 }
 
-export function questionWhy(item) {
+export function questionWhy(item, question) {
+  if (question?.conflict_evidence) {
+    return item?.reason.includes('didn’t give a clear replacement')
+      ? 'Your last answer left this disagreement open. Choose one instruction or say what should happen for this same detail.'
+      : 'Choosing which instruction applies gives the team one clear direction.';
+  }
+  if (item?.facet === 'quality') return 'A measurable target gives the team a way to check that it works well enough.';
+  if (item?.facet === 'dependency') return 'Knowing what needs to happen first helps the team plan what can start now.';
+  if (question?.text.startsWith('Which service should send')) return 'The team needs to know which service to connect so messages can reach people.';
   return topic(item)?.why ?? 'Your answer helps us check what still needs to be decided.';
 }
 
