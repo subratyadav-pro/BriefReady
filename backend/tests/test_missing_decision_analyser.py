@@ -248,9 +248,13 @@ def test_uncertainty_about_payment_capability_remains_unresolved(quote, hint):
     assert payment.status == RequirementStatus.UNCLEAR
 
 
-def test_conflicting_payment_wording_returns_both_verbatim_passages():
-    positive = "Accept online payments."
-    negative = "Online payments must not be processed."
+@pytest.mark.parametrize(("positive", "negative"), [
+    ("Accept online payments.", "Online payments must not be processed."),
+    ("Customers must be able to pay online.", "Do not accept any online payments."),
+    ("Online payments are required.", "No online payments allowed."),
+    ("The store must accept card payments.", "Customers must not pay by card."),
+])
+def test_conflicting_payment_wording_returns_both_verbatim_passages(positive, negative):
     source = prepare_original(f"Build an online store. {positive} {negative}")
     candidate = extracted(source, positive, Category.FUNCTIONAL_FEATURES, ambiguity="The payment provider is unspecified.")
     payment = decisions(analyse_missing_decisions([candidate], [source]))["decision:payment_functionality"]
