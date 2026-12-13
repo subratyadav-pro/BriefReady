@@ -8,20 +8,23 @@ from hashlib import sha256
 
 from ..config.categories import Category, CategoryRule, ProjectContext, category_rules
 from ..config.decision_rules import DECISIONS
-from ..config.feature_rules import standalone_implementation_choice
+from ..config.feature_rules import PAYMENT_IMPLEMENTATION, functional_decision, standalone_implementation_choice
 from ..schemas.analysis import Clarification, Requirement, RequirementStatus, Source
-from ..schemas.extraction import AmbiguityScope, CandidateBasis, CandidateQuote, RequirementCandidate
+from ..schemas.extraction import CandidateBasis, CandidateQuote, RequirementCandidate
 from .ambiguity_detector import ANSWER_RECONCILIATION_REASON, NEGATION, TENTATIVE, deadline_values
-from .evidence_validator import CLAUSE_BREAK, enclosing_clause, index_sources, validate_evidence
-from .payment_decisions import legacy_provider_ambiguity
+from .decision_grounding import atomic_candidates, implementation_only_warning, independently_routed_action
+from .evidence_validator import decision_passages, enclosing_clause, index_sources, validate_evidence
 from .requirement_classifier import (
     DIRECT_SUPPORT_REASON, classify_candidate, classify_missing_decision,
 )
-from .source_assertions import explicit_source_assertion, independently_stated_capability
+from .source_assertions import explicit_source_assertion
 
 WEB_PROJECT = re.compile(r"\b(?:website|web site|web page|portfolio|landing page|online store|e[- ]commerce)\b", re.I)
 INTERFACE = re.compile(r"\b(?:dashboard|portal|user interface|mobile app(?:lication)?|web app|admin panel)\b", re.I)
-COMMERCE = re.compile(r"\b(?:e[- ]commerce|online (?:store|shop|payments?)|card payments?|checkout|shopping cart)\b", re.I)
+COMMERCE = re.compile(
+    rf"\b(?:e[- ]commerce|online (?:store|shop|payments?)|card payments?|"
+    rf"checkout (?:page|flow|process)|shopping cart|payment processing|{PAYMENT_IMPLEMENTATION})\b", re.I,
+)
 SLOT_PREFIX = "decision:"
 SINGLE_CHOICE_SLOTS = {"payment_provider", "delivery_deadline", "budget"}
 SPECIFIC_FIRST = {
@@ -52,8 +55,12 @@ def infer_project_context(sources: Sequence[Source]) -> ProjectContext:
     return ProjectContext(
         has_user_interface=web or bool(INTERFACE.search(text)),
         has_constraints_or_integrations=bool(DECISIONS["constraints_or_integrations"].cue.search(text)),
-        is_commerce=any(COMMERCE.search(clause) and not NEGATION.search(clause) and not TENTATIVE.search(clause)
-                        for clause in CLAUSE_BREAK.split(text)),
+        is_commerce=any(
+            functional_decision(clause) == "payment_functionality"
+            or (COMMERCE.search(clause) and not NEGATION.search(clause) and not TENTATIVE.search(clause))
+            for source in sources for start, end in decision_passages(source.text)
+            for clause in (source.text[start:end].strip(),)
+        ),
         budget_relevant=bool(DECISIONS["budget"].cue.search(text)),
         needs_content=web or bool(DECISIONS["content_owner"].cue.search(text)),
         needs_page_list=web,
@@ -79,16 +86,25 @@ def _mentions(sources: Sequence[Source], key: str, sibling_slots: tuple[str, ...
     if key == "core_functionality":
         # A payment decision alone does not establish the complete core feature set.
         excluded = "payment_functionality"
-    else:
+    elif key != "constraints_or_integrations":
         ordered = next((order for order in SPECIFIC_FIRST.values() if key in order), ())
         excluded = ordered[0] if len(ordered) > 1 and key == ordered[1] else None
+    else:
+        excluded = None
     for source in sources:
-        for clause in CLAUSE_BREAK.split(source.text):
+        for start, end in decision_passages(source.text):
+            clause = source.text[start:end].strip()
+            if key in ("core_functionality", "payment_functionality"):
+                primary = functional_decision(clause)
+                if primary:
+                    if primary == key:
+                        yield CandidateQuote(source_id=source.source_id, quote=clause)
+                    continue
             if not DECISIONS[key].cue.search(clause):
                 continue
             if excluded in sibling_slots and DECISIONS[excluded].cue.search(clause):
                 continue
-            yield CandidateQuote(source_id=source.source_id, quote=clause.strip())
+            yield CandidateQuote(source_id=source.source_id, quote=clause)
 
 
 def _assertion(category: Category, citation: CandidateQuote) -> RequirementCandidate:
@@ -134,12 +150,21 @@ def analyse_missing_decisions(
         answer.source_id: answer.requirement_id.removeprefix(SLOT_PREFIX)
         for answer in clarifications if answer.requirement_id.startswith(SLOT_PREFIX)
     }
-
+    passages = [source.text[start:end].strip() for source in sources for start, end in decision_passages(source.text)]
+    grounded_candidates = []
     for candidate in candidates:
         evidence = validate_evidence(candidate.evidence, source_index)
         if not evidence or candidate.basis == CandidateBasis.INFERRED:
             continue
+        for atomic in atomic_candidates(candidate, evidence, source_index):
+            grounded_candidates.append((atomic, evidence if atomic is candidate else validate_evidence(atomic.evidence, source_index)))
+
+    for candidate, evidence in grounded_candidates:
         clauses = [(span, enclosing_clause(source_index[span.source_id], span).strip()) for span in evidence]
+        cited = [text for _, text in clauses]
+        action = independently_routed_action(candidate.statement, cited)
+        if action in slots[Category.FUNCTIONAL_FEATURES]:
+            candidate = candidate.model_copy(update={"category": Category.FUNCTIONAL_FEATURES})
         if standalone_implementation_choice(candidate.statement) and all(
             standalone_implementation_choice(text) for _, text in clauses
         ):
@@ -147,7 +172,7 @@ def analyse_missing_decisions(
         available = slots[candidate.category]
         if not available:
             continue
-        key = _slot(candidate, available, [span.quote for span in evidence])
+        key = action if action in available else _slot(candidate, available, [span.quote for span in evidence])
         if key is None:
             linked = {linked_slots.get(span.source_id) for span in evidence}
             matching = [slot for slot in available if slot in linked]
@@ -160,11 +185,7 @@ def analyse_missing_decisions(
             stable_key = _candidate_key(candidate)
             digest = sha256(stable_key.encode("utf-8")).hexdigest()[:24]
             identifier = f"extracted:{candidate.category.value}:{digest}"
-        implementation_warning = candidate.ambiguity_scope == AmbiguityScope.IMPLEMENTATION or (
-            candidate.ambiguity_scope is None and key == "payment_functionality"
-            and legacy_provider_ambiguity(candidate.ambiguity)
-        )
-        if implementation_warning and any(independently_stated_capability(key, text) for _, text in clauses):
+        if implementation_only_warning(candidate, key, cited, passages):
             update = {"ambiguity": None, "ambiguity_scope": None}
             # The open choice is still found separately from its own source clause.
             # Keep any evidence that could bear on the capability or a contradiction.

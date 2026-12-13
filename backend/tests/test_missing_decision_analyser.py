@@ -329,3 +329,65 @@ def test_structured_scope_cannot_create_an_unmentioned_implementation_requiremen
     assert by_id["decision:core_functionality"].status == RequirementStatus.CONFIRMED
     assert "decision:constraints_or_integrations" not in by_id
     assert all("Use a specific vendor" not in item.requirement for item in by_id.values())
+
+
+@pytest.mark.parametrize("scope", [None, "decision", "implementation"])
+def test_an_independent_capability_is_grounded_even_when_warning_scope_is_wrong(scope):
+    source = prepare_original("Users must sign in. The authentication method is undecided.")
+    capability = extracted(source, "Users must sign in.", Category.FUNCTIONAL_FEATURES,
+                           ambiguity="The authentication mechanism has not been agreed.", ambiguity_scope=scope)
+    result = analyse_missing_decisions([capability], [source])
+    by_id = decisions(result)
+    assert by_id["decision:core_functionality"].status == RequirementStatus.CONFIRMED
+    assert by_id["decision:constraints_or_integrations"].status == RequirementStatus.UNCLEAR
+    assert "decision:constraints_or_integrations" in result.blocker_ids
+
+
+def test_mislabeled_implementation_warning_cannot_remove_capability_uncertainty():
+    source = prepare_original("Build an online store. Accept online payments.")
+    capability = extracted(source, "Accept online payments.", Category.FUNCTIONAL_FEATURES,
+                           ambiguity="The gateway is unknown and the store might not accept payments.",
+                           ambiguity_scope="implementation")
+    payment = decisions(analyse_missing_decisions([capability], [source]))["decision:payment_functionality"]
+    assert payment.status == RequirementStatus.UNCLEAR
+
+
+def test_checkout_context_does_not_steal_authentication_or_its_condition():
+    text = "Users must sign in unless guest checkout is approved, and the store must accept card payments."
+    source = prepare_original(text)
+    item = extracted(source, text, Category.FUNCTIONAL_FEATURES)
+    by_id = decisions(analyse_missing_decisions([item], [source]))
+    core, payment = (by_id[f"decision:{key}"] for key in ("core_functionality", "payment_functionality"))
+    assert core.status == RequirementStatus.UNCLEAR
+    assert "condition" in core.reason
+    assert [span.quote for span in core.evidence] == ["Users must sign in unless guest checkout is approved"]
+    assert payment.status == RequirementStatus.CONFIRMED
+    assert [span.quote for span in payment.evidence] == ["the store must accept card payments."]
+    assert all(text[span.start:span.end] == span.quote for item in (core, payment) for span in item.evidence)
+
+
+def test_shared_leading_condition_is_not_dropped_by_action_routing():
+    text = "If the pilot is approved, users must sign in, and the store must accept card payments."
+    source = prepare_original(text)
+    item = extracted(source, "the store must accept card payments.", Category.FUNCTIONAL_FEATURES)
+    payment = decisions(analyse_missing_decisions([item], [source]))["decision:payment_functionality"]
+    assert payment.status == RequirementStatus.UNCLEAR
+    assert "condition" in payment.reason
+
+
+def test_main_action_repairs_a_wrong_model_category_without_erasing_a_condition():
+    text = "Require team leads to sign in if remote approvals are enabled."
+    source = prepare_original(text)
+    item = extracted(source, text, Category.DESIGN_UX)
+    core = decisions(analyse_missing_decisions([item], [source]))["decision:core_functionality"]
+    assert core.status == RequirementStatus.UNCLEAR
+    assert [span.quote for span in core.evidence] == [text]
+
+
+def test_only_distinct_integration_needs_make_the_generic_slot_applicable():
+    source = prepare_original("Build an online store. Choose a supported payment provider.")
+    assert "decision:constraints_or_integrations" not in decisions(analyse_missing_decisions([], [source]))
+    restricted = prepare_original("Build an online store. The payment provider must meet EU data residency.")
+    generic = decisions(analyse_missing_decisions([], [restricted]))["decision:constraints_or_integrations"]
+    assert generic.status == RequirementStatus.UNCLEAR
+    assert [span.quote for span in generic.evidence] == ["The payment provider must meet EU data residency."]

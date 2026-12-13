@@ -333,6 +333,63 @@ def test_explicit_payment_provider_correction_preserves_earlier_sources():
     assert next(item for item in third.requirements if item.id == provider).status == "confirmed"
 
 
+@pytest.mark.parametrize("opposing_passage", ["", " The portal must allow access without authentication."])
+def test_payment_service_refinement_adds_no_generic_blocker(monkeypatch, offline_provider, opposing_passage):
+    text = "Build an online store. Accept online payments. Members must sign in."
+    provider_id = "decision:payment_provider"
+    payment_id = "decision:payment_functionality"
+    auth_id = "decision:core_functionality"
+    answer = "Use Stripe as the payment provider."
+
+    async def complete(*, source_data, **_):
+        sources = json.loads(source_data)["sources"]
+        def candidate(record, quote, category, ambiguity=None):
+            return {"category": category, "statement": quote, "basis": "explicit",
+                    "evidence": [{"source_id": record["source_id"], "quote": quote}],
+                    "ambiguity": ambiguity, "ambiguity_scope": "decision" if ambiguity else None,
+                    "potential_conflict": None}
+        original = sources[0]
+        rows = [
+            candidate(original, "Build an online store.", "deliverables"),
+            candidate(original, "Accept online payments.", "functional_features"),
+            candidate(original, "Members must sign in.", "functional_features",
+                      "It is unclear whether sign-in is required." if len(sources) > 1 else None),
+        ]
+        if len(sources) > 1:
+            if opposing_passage:
+                rows[2]["potential_conflict"] = "The required sign-in conflicts with unauthenticated access."
+                rows[2]["evidence"].append({"source_id": original["source_id"], "quote": opposing_passage.strip()})
+            rows.append(candidate(sources[-1], answer, "constraints_integrations"))
+        return json.dumps({"candidates": rows})
+
+    monkeypatch.setattr(offline_provider, "complete", complete)
+    before = analyze(text + opposing_passage)
+    question = next(item for item in before.questions if item.requirement_id == provider_id)
+    after = snapshot(refine(before, answers=[{"requirement_id": provider_id, "question_id": question.id, "answer": answer}]))
+    previous = {item.id: item for item in before.requirements}
+    updated = {item.id: item for item in after.requirements}
+    assert after.analysis_id == before.analysis_id
+    assert after.revision == before.revision + 1
+    assert after.sources[:-1] == before.sources and after.sources[-1].text == answer
+    assert after.clarifications[-1].source_id == after.sources[-1].source_id
+    assert updated[provider_id].status == "confirmed"
+    assert updated[payment_id] == previous[payment_id]
+    if opposing_passage:
+        assert previous[auth_id].status == "confirmed"
+        assert updated[auth_id].status == "unclear"
+        assert {span.quote for span in updated[auth_id].evidence} == {
+            "Members must sign in.", opposing_passage.strip(),
+        }
+    else:
+        assert updated[auth_id] == previous[auth_id]
+        assert after.readiness.score > before.readiness.score
+    assert "decision:constraints_or_integrations" not in updated
+    assert set(after.readiness.blocker_ids) == set(before.readiness.blocker_ids) - {provider_id}
+    assert after.snapshot_token != before.snapshot_token
+    tampered = after.model_copy(update={"brief": "Tampered brief"})
+    assert refine(tampered, edits=[{"requirement_id": payment_id, "review_status": "verified"}]).status_code == 400
+
+
 @pytest.mark.parametrize(("upstream", "status", "code", "stage"), [
     (503, 502, "provider_unavailable", "unspecified"),
     (429, 429, "rate_limited", "unspecified"),

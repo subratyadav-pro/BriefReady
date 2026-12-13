@@ -20,9 +20,16 @@ COMMITMENT_PREFIX = re.compile(
     r"^(?:(?:[\w -]{1,60}?)\s+(?:must|shall|will|can|need(?:s)? to|should be able to)\s+"
     r"(?:be able to\s+)?|require\s+[\w -]{1,60}?\s+to\s+)", re.I,
 )
+PAYMENT_ASSERTION = re.compile(
+    r"^(?:(?:(?:the (?:site|app|store|checkout)|we)\s+)?(?:(?:must|will)\s+)?"
+    r"(?:accept|support|enable|allow|take|process|offer)\s+"
+    r"(?:(?:online|card|credit card|debit card)\s+){0,2}payments?\b|"
+    r"(?:customers?|shoppers?|users?)\s+(?:must(?: be able to)?|can|should be able to)\s+pay\s+(?:online|by card)\b|"
+    r"(?:online|card) payments?\s+(?:is|are)\s+required\b)", re.I,
+)
+PAYMENT_IMPLEMENTATION = r"(?:payment|checkout)\s+(?:provider|gateway|processor|service)"
 IMPLEMENTATION_SUBJECT = (
-    r"(?:(?:payment|checkout)\s+(?:provider|gateway|processor|service)|"
-    r"(?:authentication|login|log[ -]in|sign[ -]in)\s+(?:method|mechanism|provider|service)|"
+    r"(?:(?:authentication|login|log[ -]in|sign[ -]in)\s+(?:method|mechanism|provider|service)|"
     r"notification\s+(?:delivery\s+)?(?:service|provider|channel|method)|"
     r"(?:mobile|target)\s+platform|database(?:\s+(?:engine|choice|selection))?|"
     r"(?:export|report|file)\s+format)"
@@ -32,7 +39,7 @@ OPEN_CHOICE = (
     r"not\s+(?:yet\s+)?(?:chosen|decided|selected|specified)|"
     r"(?:yet\s+)?to be (?:determined|confirmed|decided|selected)|will be decided later)"
 )
-OPEN_IMPLEMENTATION_CLAUSE = rf"(?:the\s+)?{IMPLEMENTATION_SUBJECT}\s+{OPEN_CHOICE}\b"
+OPEN_IMPLEMENTATION_CLAUSE = rf"(?:the\s+)?(?:{IMPLEMENTATION_SUBJECT}|{PAYMENT_IMPLEMENTATION})\s+{OPEN_CHOICE}\b"
 OPEN_IMPLEMENTATION = re.compile(rf"^{OPEN_IMPLEMENTATION_CLAUSE}", re.I)
 IMPLEMENTATION_CUE = rf"\b{IMPLEMENTATION_SUBJECT}\b"
 FEATURE_CONDITION = re.compile(
@@ -43,6 +50,17 @@ FEATURE_CONDITION = re.compile(
 def feature_directive(text: str) -> bool:
     """Recognize direct source wording in the supported capability families."""
     return bool(FEATURE_ACTION.match(COMMITMENT_PREFIX.sub("", text, count=1)))
+
+
+def functional_decision(text: str) -> str | None:
+    """Use the main action for routing and keep its qualifiers in the quote."""
+    if PAYMENT_ASSERTION.match(text):
+        return "payment_functionality"
+    action = COMMITMENT_PREFIX.sub("", text, count=1)
+    action = re.sub(r"^(?:not|never|do not)\s+", "", action, flags=re.I)
+    if FEATURE_ACTION.match(action):
+        return "core_functionality"
+    return None
 
 
 def standalone_implementation_choice(text: str) -> bool:

@@ -5,18 +5,8 @@ from collections.abc import Sequence
 
 from ..schemas.analysis import Source
 from ..schemas.extraction import CandidateQuote
-from .evidence_validator import CLAUSE_BREAK
+from .evidence_validator import decision_passages
 
-ROLE = r"(?:provider|gateway|processor|service)"
-SERVICE = rf"(?:(?:the|a|an)\s+)?(?:(?:specific|preferred|chosen)\s+)?(?:payment|checkout)\s+{ROLE}(?:\s+(?:or|and)\s+(?:payment\s+)?{ROLE})*"
-LEGACY_PROVIDER_ONLY = re.compile(
-    rf"(?:{SERVICE}\s+(?:(?:is|was|remains)\s+)?"
-    r"(?:unspecified|not specified|not named|unclear|unknown|undecided|tbd|to be decided|yet to be selected|has not been selected)"
-    rf"|(?:the (?:request|client) )?(?:does not specify|doesn't specify|does not name)\s+{SERVICE}"
-    rf"|no\s+{SERVICE}\s+(?:was|is|has been)\s+(?:specified|named|chosen)"
-    rf"|(?:it is unclear\s+)?which\s+{SERVICE}\s+(?:to use|will be used|should be used)(?:\s+is not specified)?)",
-    re.IGNORECASE,
-)
 CHANNEL = r"(?:(?P<channel>online|card|credit card|debit card)\s+)?payments?"
 ACTION = r"(?:accept|support|allow|enable|take|process|offer)"
 ACTIVE = re.compile(
@@ -35,13 +25,6 @@ CUSTOMER = re.compile(
 PROHIBITION = re.compile(rf"(?P<negative>no)\s+{CHANNEL}(?:\s+(?:(?:is|are)\s+)?allowed)?", re.I)
 
 
-def legacy_provider_ambiguity(hint: str | None) -> bool:
-    """Preserve compatibility with model responses that omit ambiguity scope."""
-    text = " ".join((hint or "").split()).rstrip(".?")
-    text = re.sub(r"^online payments are (?:explicitly )?(?:requested|required), but ", "", text, flags=re.I)
-    return bool(LEGACY_PROVIDER_ONLY.fullmatch(text))
-
-
 def _position(clause: str) -> tuple[str, bool] | None:
     text = " ".join(clause.split()).rstrip(".!")
     for pattern in (ACTIVE, PASSIVE, REQUIRED, CUSTOMER, PROHIBITION):
@@ -56,8 +39,8 @@ def conflicting_payment_evidence(sources: Sequence[Source]) -> list[CandidateQuo
     positive: dict[str, list[CandidateQuote]] = {}
     negative: dict[str, list[CandidateQuote]] = {}
     for source in sources:
-        for passage in CLAUSE_BREAK.split(source.text):
-            quote = passage.strip()
+        for start, end in decision_passages(source.text):
+            quote = source.text[start:end].strip()
             if position := _position(quote):
                 channel, denied = position
                 positions = negative if denied else positive
