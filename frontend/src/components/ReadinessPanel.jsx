@@ -29,7 +29,7 @@ export default function ReadinessPanel({ readiness, requirements = [], previousS
         <p className="muted">{resolved_categories} of {total_applicable_categories} relevant topics are clear</p>
         <p className="muted">A topic counts when all its required details are clear.</p>
         {difference !== null && <p className={`score-change${difference < 0 ? ' negative' : ''}`} aria-live="polite">
-          {difference === 0 ? 'No change after your answers' : `${difference > 0 ? '+' : ''}${difference} points after your answers`}
+          {difference === 0 ? 'No change from the previous version' : `${difference > 0 ? '+' : ''}${difference} points after your answers`}
         </p>}
       </div>
     </div>

@@ -13,6 +13,7 @@ from .evidence_validator import (
     decision_passages, enclosing_clause, index_sources, quoted_action_clause, shared_condition_quotes, validate_evidence,
 )
 from .payment_decisions import conflicting_payment_evidence
+from .requirement_metadata import explicit_priority, requirement_facet
 
 TOKEN = re.compile(r"\d+(?:[.,:/-]\d+)*|[^\W\d_]+(?:['’][^\W\d_]+)?|[<>=$\u20b9\u20ac\u00a3\u2264\u2265]", re.UNICODE)
 QUALIFIER = re.compile(r"\b(?:unless|except|only if|subject to|alternative|example)\b", re.IGNORECASE)
@@ -62,6 +63,7 @@ def classify_candidate(
     reasons = list(assessment.issues)
     statement = _words(candidate.statement)
     negative = bool(NEGATION.search(candidate.statement))
+    facet = requirement_facet(candidate.statement) if candidate.category == Category.CONSTRAINTS_INTEGRATIONS else None
 
     if not any(
         len(statement.split()) >= 2
@@ -74,7 +76,7 @@ def classify_candidate(
         reasons.append(DIRECT_SUPPORT_REASON)
     if candidate.basis == CandidateBasis.INFERRED:
         reasons.append("The candidate is an inferred possibility requiring clarification.")
-    if candidate.category == Category.FUNCTIONAL_FEATURES or (
+    if facet or candidate.category == Category.FUNCTIONAL_FEATURES or (
         candidate.category == Category.DELIVERABLES and MOBILE_DELIVERABLE.match(candidate.statement)
     ):
         if any(FEATURE_CONDITION.search(enclosing_clause(source_index[span.source_id], span)) for span in evidence):
@@ -100,7 +102,7 @@ def classify_candidate(
     )):
         reasons.append(OPPOSITE_STATEMENT_REASON)
 
-    return Requirement(
+    item = Requirement(
         id=requirement_id,
         category=candidate.category,
         requirement=candidate.statement,
@@ -110,7 +112,9 @@ def classify_candidate(
         critical=critical,
         review_status=review_status,
         origin=Origin.EXTRACTED,
+        facet=facet if DIRECT_SUPPORT_REASON not in reasons else None,
     )
+    return item.model_copy(update={"scope_priority": explicit_priority(item, source_index)})
 
 
 def classify_missing_decision(

@@ -39,6 +39,7 @@ class OfflineProvider:
                 ("deliverables", "Build a portfolio website."),
                 ("deliverables", "Include Home and Contact pages."),
                 ("timeline", "Deliver ASAP."),
+                ("functional_features", "Must have: Export incident reports."),
             ) if quote in text
         ]})
 
@@ -234,6 +235,69 @@ def test_edit_only_rebuilds_output_without_provider(offline_provider):
     assert next(item for item in second.requirements if item.id == "decision:deliverables").review_status == "verified"
     assert second.readiness == first.readiness and second.revision == 2
     assert len(offline_provider.calls) == 1
+
+
+def test_scope_priority_is_signed_and_editable_without_reclassifying_or_consuming_quota(offline_provider):
+    text = "Must have: Export incident reports."
+    first = analyze(text)
+    item = next(item for item in first.requirements if item.requirement == text)
+    assert item.scope_priority.model_dump(mode="json") == {"value": "must_have", "source": "request"}
+    assert first.model_dump(mode="json")["requirements"][0].get("facet") is None
+
+    second = snapshot(refine(first, edits=[{"requirement_id": item.id, "scope_priority": "out_of_scope"}]))
+    saved = next(entry for entry in second.requirements if entry.id == item.id)
+    assert saved.scope_priority.model_dump(mode="json") == {"value": "out_of_scope", "source": "user"}
+    assert saved.model_dump(exclude={"scope_priority"}) == item.model_dump(exclude={"scope_priority"})
+    assert second.sources == first.sources and second.readiness == first.readiness
+    assert second.analysis_id == first.analysis_id and second.revision == 2
+
+    deadline = next(entry for entry in second.requirements if entry.id == "decision:delivery_deadline")
+    third = snapshot(refine(second, answers=[{"requirement_id": deadline.id, "answer": "Deliver by 2027-02-15."}]))
+    assert next(entry for entry in third.requirements if entry.id == item.id) == saved
+    cleared = snapshot(refine(third, edits=[{"requirement_id": item.id, "scope_priority": None}]))
+    assert next(entry for entry in cleared.requirements if entry.id == item.id) == item
+    assert len(offline_provider.calls) == 1
+
+    unsigned = second.model_dump(mode="json")
+    next(entry for entry in unsigned["requirements"] if entry["id"] == item.id)["scope_priority"]["value"] = "could_have"
+    response = asyncio.run(request_api("POST", "/api/refine", json={
+        "previous": unsigned, "edits": [{"requirement_id": item.id, "scope_priority": None}],
+    }))
+    assert response.status_code == 400 and response.json()["error"]["code"] == "invalid_snapshot"
+
+
+@pytest.mark.parametrize("priority", ["favorite", {"value": "must_have", "source": "request"}])
+def test_client_cannot_assert_request_provenance_in_priority_edit(priority):
+    first = analyze("Build a portfolio website.")
+    result = refine(first, edits=[{"requirement_id": "decision:deliverables", "scope_priority": priority}])
+    assert result.status_code == 422
+
+
+def test_linked_quality_target_preserves_requirement_id_and_user_priority(monkeypatch, offline_provider):
+    original = "If the pilot continues, the dashboard must load within 2 seconds."
+    answer = "The dashboard must load within 3 seconds."
+
+    async def quality_provider(*, source_data, **kwargs):
+        sources = json.loads(source_data)["sources"]
+        offline_provider.calls.append(sources)
+        return json.dumps({"candidates": [{
+            "category": "constraints_integrations", "statement": source["text"], "basis": "explicit",
+            "evidence": [{"source_id": source["source_id"], "quote": source["text"]}],
+            "ambiguity": None, "potential_conflict": None,
+        } for source in sources]})
+
+    monkeypatch.setattr(offline_provider, "complete", quality_provider)
+    first = analyze(original)
+    item = next(entry for entry in first.requirements if entry.facet == "quality")
+    assert item.status == "unclear"
+    second = snapshot(refine(first, edits=[{"requirement_id": item.id, "scope_priority": "should_have"}]))
+    third = snapshot(refine(second, answers=[{"requirement_id": item.id, "answer": answer}]))
+    [updated] = [entry for entry in third.requirements if entry.facet == "quality"]
+    assert updated.id == item.id and updated.requirement == answer and updated.status == "confirmed"
+    assert updated.scope_priority.model_dump(mode="json") == {"value": "should_have", "source": "user"}
+    assert third.sources[0] == first.sources[0]
+    assert updated.evidence[0].quote == answer and third.clarifications[-1].requirement_id == item.id
+    assert len(offline_provider.calls) == 2
 
 
 @pytest.mark.parametrize("target", ["analysis_id", "revision", "brief", "source_text", "unsigned"])

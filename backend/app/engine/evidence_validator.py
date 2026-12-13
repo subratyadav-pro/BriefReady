@@ -3,7 +3,9 @@
 from collections.abc import Mapping, Sequence
 import re
 
-from ..config.feature_rules import COMMITMENT_PREFIX, CONDITIONAL_PREFIX, OPEN_IMPLEMENTATION_CLAUSE, functional_decision
+from ..config.feature_rules import (
+    COMMITMENT_PREFIX, CONDITIONAL_PREFIX, OPEN_IMPLEMENTATION_CLAUSE, bare_capability, functional_decision,
+)
 from ..schemas.analysis import Evidence, Source
 from ..schemas.extraction import CandidateQuote
 
@@ -20,7 +22,9 @@ CLAUSE_BREAK = re.compile(
     re.IGNORECASE,
 )
 CONJUNCTION = re.compile(r"(?:,\s*|\s+)(?:and|but)\s+", re.I)
-SUBORDINATE_SUBJECT = re.compile(r"\b(?:is|are|was|were|before|after|when|while|until|unless|if)\b", re.I)
+SUBORDINATE_SUBJECT = re.compile(
+    r"\b(?:is|are|was|were|before|after|when|while|until|unless|if|except|provided that|subject to)\b", re.I,
+)
 SHARED_TRAILER = re.compile(r"\b(?:both|in both cases)\s+(?:if|unless|provided that|subject to)\b[^;.!?]*[.!?]?$", re.I)
 
 
@@ -37,8 +41,11 @@ def _decision_regions(text: str):
             left = passage[offset:joint.start()].strip()
             right = passage[joint.end():].strip()
             commitment = COMMITMENT_PREFIX.match(right)
-            if (commitment and not SUBORDINATE_SUBJECT.search(commitment[0])
-                    and functional_decision(left) and functional_decision(right)):
+            left_action = CONDITIONAL_PREFIX.sub("", left, count=1)
+            independent_actor = commitment and not SUBORDINATE_SUBJECT.search(commitment[0])
+            independent_commands = (bare_capability(left_action) and bare_capability(right)
+                                    and not SUBORDINATE_SUBJECT.search(left_action))
+            if (independent_actor or independent_commands) and functional_decision(left) and functional_decision(right):
                 yield start + offset, start + joint.start(), shared_start, shared_end
                 offset = joint.end()
         yield start + offset, end, shared_start, shared_end

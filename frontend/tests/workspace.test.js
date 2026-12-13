@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createBriefReadyClient } from '../src/api/briefReadyClient.js';
-import { ANSWER_LIMIT, REQUEST_LIMIT, characterCount, decisionProgress, evidenceSegments, inputError, linkedAnswers } from '../src/types/analysis.js';
+import { ANSWER_LIMIT, REQUEST_LIMIT, characterCount, decisionProgress, evidenceSegments, inputError, linkedAnswers, scopePrioritySummary } from '../src/types/analysis.js';
 import { copyText, downloadText, inlineMarkdown, markdownBlocks } from '../src/types/output.js';
 import { clientBrief, clientExplanation, clientQuestion, questionWhy } from '../src/types/clientCopy.js';
 import { checklistEntries, checklistMarkdown, emptyChecklist, updateChecklist } from '../src/types/checklist.js';
@@ -10,6 +10,16 @@ import { answersForReview, orderedQuestions, suggestedAnswers } from '../src/typ
 
 const fixture = JSON.parse(readFileSync(new URL('../src/data/demoBookshop.json', import.meta.url), 'utf8'));
 const signed = { ...fixture.initial, snapshot_token: 'a'.repeat(64) };
+
+test('scope priority wording distinguishes suggestions, request labels and user choices', () => {
+  const feature = { category: 'functional_features', status: 'confirmed', critical: false };
+  assert.equal(scopePrioritySummary(feature), 'Suggested priority: Should have');
+  assert.equal(scopePrioritySummary({ ...feature, status: 'unclear' }), '');
+  assert.equal(scopePrioritySummary({ ...feature, scope_priority: { value: 'must_have', source: 'request' } }),
+    'Must have · From your request');
+  assert.equal(scopePrioritySummary({ ...feature, scope_priority: { value: 'out_of_scope', source: 'user' } }),
+    'Not included in the current scope · Set by you');
+});
 
 test('guided questions put the project goal and scope before implementation blockers', () => {
   const original = signed.questions.map(({ id }) => id);

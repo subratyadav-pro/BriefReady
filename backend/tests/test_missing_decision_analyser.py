@@ -3,6 +3,7 @@ import pytest
 from app.config.categories import Category, ProjectContext
 from app.engine.input_processor import prepare_clarification, prepare_original
 from app.engine.missing_decision_analyser import analyse_missing_decisions
+from app.engine.readiness_calculator import calculate_readiness
 from app.schemas.analysis import RequirementStatus
 from app.schemas.extraction import RequirementCandidate
 
@@ -469,3 +470,26 @@ def test_relabelled_deliverable_does_not_absorb_a_real_feature():
         (Category.DELIVERABLES, "Build a project dashboard."),
         (Category.FUNCTIONAL_FEATURES, feature.statement),
     }
+def test_quality_targets_and_dependencies_are_separate_from_features_and_deadlines():
+    facts = [
+        "The dashboard must load within 2 seconds.",
+        "If the board agrees, launch depends on approval from the library board.",
+        "Export incident reports.",
+    ]
+    source = prepare_original(" ".join(facts))
+    candidates = [extracted(source, fact, category) for fact, category in
+                  zip(facts, ("functional_features", "timeline", "functional_features"), strict=True)]
+
+    def details(result):
+        return {item.requirement: item for item in result.requirements if item.requirement in facts}
+
+    first = analyse_missing_decisions(candidates, [source])
+    indexed = details(first)
+    assert len(indexed) == 3
+    assert indexed[facts[0]].facet == "quality" and indexed[facts[0]].status == "confirmed"
+    assert indexed[facts[1]].facet == "dependency" and indexed[facts[1]].status == "unclear"
+    assert indexed[facts[2]].category == "functional_features" and indexed[facts[2]].status == "confirmed"
+    assert indexed == details(analyse_missing_decisions(list(reversed(candidates)), [source]))
+    assert indexed[facts[0]].id == details(analyse_missing_decisions(candidates[:1], [source]))[facts[0]].id
+    row = next(row for row in calculate_readiness(first).categories if row.category == "constraints_integrations")
+    assert row.applicable and not row.resolved

@@ -3,7 +3,7 @@ from typing import Annotated, Self
 from pydantic import Field, model_validator
 
 from .analysis import (
-    MAX_ANSWERS, Analysis, ClarificationAnswer, ContractModel, RequestText, ReviewStatus, Text,
+    MAX_ANSWERS, Analysis, ClarificationAnswer, ContractModel, RequestText, ReviewStatus, ScopePriority, Text,
 )
 
 
@@ -15,11 +15,12 @@ class RequirementEdit(ContractModel):
     requirement_id: Text
     proposed_text: Text | None = None
     review_status: ReviewStatus | None = None
+    scope_priority: ScopePriority | None = None
 
     @model_validator(mode="after")
     def require_change(self) -> Self:
-        if self.proposed_text is None and self.review_status is None:
-            raise ValueError("An edit needs proposed text or a review status.")
+        if self.proposed_text is None and self.review_status is None and "scope_priority" not in self.model_fields_set:
+            raise ValueError("An edit needs proposed text, a review status, or a scope priority change.")
         return self
 
 

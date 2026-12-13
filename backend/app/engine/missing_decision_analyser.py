@@ -18,6 +18,7 @@ from .functional_groups import CORE_ID, group_core_decisions, is_core_id
 from .requirement_classifier import (
     DIRECT_SUPPORT_REASON, classify_candidate, classify_missing_decision,
 )
+from .requirement_metadata import requirement_facet
 from .source_assertions import equivalent_deliverable, explicit_source_assertion
 
 WEB_PROJECT = re.compile(r"\b(?:website|web site|web page|portfolio|landing page|online store|e[- ]commerce)\b", re.I)
@@ -55,7 +56,8 @@ def infer_project_context(sources: Sequence[Source]) -> ProjectContext:
     web = bool(WEB_PROJECT.search(text))
     return ProjectContext(
         has_user_interface=web or bool(INTERFACE.search(text)),
-        has_constraints_or_integrations=bool(DECISIONS["constraints_or_integrations"].cue.search(text)),
+        has_constraints_or_integrations=bool(DECISIONS["constraints_or_integrations"].cue.search(text) or
+                                             requirement_facet(text)),
         is_commerce=any(
             functional_decision(clause) == "payment_functionality"
             or (COMMERCE.search(clause) and not NEGATION.search(clause) and not TENTATIVE.search(clause))
@@ -101,6 +103,9 @@ def _mentions(sources: Sequence[Source], key: str, sibling_slots: tuple[str, ...
                     if primary == key:
                         yield CandidateQuote(source_id=source.source_id, quote=clause)
                     continue
+            if key == "constraints_or_integrations" and requirement_facet(clause):
+                yield CandidateQuote(source_id=source.source_id, quote=clause)
+                continue
             if not DECISIONS[key].cue.search(clause):
                 continue
             if excluded in sibling_slots and DECISIONS[excluded].cue.search(clause):
@@ -124,6 +129,7 @@ def _confirmed_or_unclear(requirements: Sequence[Requirement]) -> Requirement:
         for item in requirements for span in item.evidence
     }
     statements = {_normalise(item.requirement): item.requirement for item in requirements}
+    priorities = {item.scope_priority.value for item in requirements if item.scope_priority}
     if first.id.removeprefix(SLOT_PREFIX) in SINGLE_CHOICE_SLOTS and len(statements) > 1:
         unclear = True
         reasons[ANSWER_RECONCILIATION_REASON] = None
@@ -133,7 +139,31 @@ def _confirmed_or_unclear(requirements: Sequence[Requirement]) -> Requirement:
         "evidence": list(spans.values()),
         "status": RequirementStatus.UNCLEAR if unclear else RequirementStatus.CONFIRMED,
         "reason": " ".join(reasons),
+        "scope_priority": next((item.scope_priority for item in requirements if item.scope_priority), None)
+        if len(statements) == len(priorities) == 1 else None,
     })
+
+
+def _separate_constraints(requirements: Sequence[Requirement], sources: dict[str, Source]) -> list[Requirement]:
+    """Keep grounded quality targets and prerequisites out of a combined tech decision."""
+    conventional = [item for item in requirements if item.facet is None]
+    facets: dict[str, list[Requirement]] = defaultdict(list)
+    for item in requirements:
+        if item.facet:
+            facets[_normalise(item.requirement)].append(item)
+    if not facets:
+        return [_confirmed_or_unclear(conventional)]
+
+    result = [_confirmed_or_unclear(conventional)] if conventional else []
+    source_order = {identifier: index for index, identifier in enumerate(sources)}
+    ordered = sorted(facets.items(), key=lambda group: min(
+        (source_order[span.source_id], span.start, group[0]) for item in group[1] for span in item.evidence
+    ))
+    for text, entries in ordered:
+        item = _confirmed_or_unclear(entries)
+        digest = sha256(text.encode("utf-8")).hexdigest()[:24]
+        result.append(item.model_copy(update={"id": f"extracted:{item.category.value}:{digest}"}))
+    return result
 
 
 def analyse_missing_decisions(
@@ -165,6 +195,10 @@ def analyse_missing_decisions(
         clauses = [(span, enclosing_clause(source_index[span.source_id], span).strip()) for span in evidence]
         cited = [text for _, text in clauses]
         action = independently_routed_action(candidate.statement, cited)
+        facet = requirement_facet(candidate.statement)
+        if facet and any(candidate.statement.strip() == text and requirement_facet(text) == facet for text in cited):
+            candidate = candidate.model_copy(update={"category": Category.CONSTRAINTS_INTEGRATIONS})
+            action = "constraints_or_integrations"
         if candidate.category == Category.FUNCTIONAL_FEATURES and action is None:
             deliverable = equivalent_deliverable(candidate.statement, cited)
             if deliverable:
@@ -253,7 +287,11 @@ def analyse_missing_decisions(
                 requirements.append(_confirmed_or_unclear(linked_core.pop(identifier)))
                 continue
             if identifier in grouped:
-                requirements.append(_confirmed_or_unclear(grouped.pop(identifier)))
+                matched = grouped.pop(identifier)
+                if key == "constraints_or_integrations":
+                    requirements.extend(_separate_constraints(matched, source_index))
+                else:
+                    requirements.append(_confirmed_or_unclear(matched))
                 continue
 
             # Source cues protect against a false Missing when extraction omitted a mention.
@@ -261,13 +299,16 @@ def analyse_missing_decisions(
             grounded = [
                 classify_candidate(_assertion(category.category, citation), sources, requirement_id=identifier,
                                    clarifications=clarifications, critical=decision.critical)
-                for citation in citations if explicit_source_assertion(key, citation.quote)
+                for citation in citations if (explicit_source_assertion(key, citation.quote) or
+                    (key == "constraints_or_integrations" and requirement_facet(citation.quote)))
             ]
             if grounded:
                 if identifier == CORE_ID:
                     for core_id, alternatives in group_core_decisions(grounded, source_index):
                         selected = _confirmed_or_unclear(linked_core.pop(core_id, []) or alternatives)
                         requirements.append(selected.model_copy(update={"id": core_id}))
+                elif key == "constraints_or_integrations":
+                    requirements.extend(_separate_constraints(grounded, source_index))
                 else:
                     requirements.append(_confirmed_or_unclear(grounded))
                 continue

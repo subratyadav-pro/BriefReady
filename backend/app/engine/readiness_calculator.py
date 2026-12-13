@@ -13,6 +13,7 @@ def calculate_readiness(decisions: DecisionAnalysis) -> Readiness:
     for requirement in decisions.requirements:
         by_id[requirement.id].append(requirement)
     isolated_core = [item for item in decisions.requirements if item.id.startswith(CORE_CHILD_PREFIX)]
+    constraint_details = [item for item in decisions.requirements if item.facet]
 
     rows = []
     for rule in decisions.categories:
@@ -20,6 +21,12 @@ def calculate_readiness(decisions: DecisionAnalysis) -> Readiness:
         for key in rule.required_decisions:
             identifier = f"{SLOT_PREFIX}{key}"
             matches = by_id.get(identifier, [])
+            if key == "constraints_or_integrations" and constraint_details:
+                # Specific quality targets or prerequisites can cover the generic tools decision.
+                if any(item.category != rule.category or item.status != RequirementStatus.CONFIRMED
+                       for item in (*matches, *constraint_details)):
+                    pending.append(DECISIONS[key].title)
+                continue
             if (
                 not matches
                 or any(item.category != rule.category or item.status != RequirementStatus.CONFIRMED

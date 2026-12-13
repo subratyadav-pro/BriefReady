@@ -59,6 +59,11 @@ def feature_directive(text: str) -> bool:
     return bool(FEATURE_ACTION.match(COMMITMENT_PREFIX.sub("", text, count=1)))
 
 
+def bare_capability(text: str) -> bool:
+    """Recognize a standalone action or an imperative joined to another action."""
+    return bool(FEATURE_ACTION.match(text) or OTHER_ACTION.match(text))
+
+
 def functional_decision(text: str) -> str | None:
     """Use the main action for routing and keep its qualifiers in the quote."""
     text = CONDITIONAL_PREFIX.sub("", text, count=1)
@@ -67,7 +72,7 @@ def functional_decision(text: str) -> str | None:
     action = COMMITMENT_PREFIX.sub("", text, count=1)
     action = TENTATIVE_MODAL.sub("", NONCOMMITTAL_PREFIX.sub("", action, count=1), count=1)
     action = re.sub(r"^(?:not|never|do not)\s+", "", action, flags=re.I)
-    if FEATURE_ACTION.match(action) or OTHER_ACTION.match(action):
+    if bare_capability(action):
         return "core_functionality"
     return None
 
