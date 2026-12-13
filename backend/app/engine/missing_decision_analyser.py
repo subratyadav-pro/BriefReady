@@ -1,6 +1,7 @@
 """Map classified client statements to applicable SRS decisions and report gaps."""
 
 import re
+import logging
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -30,6 +31,7 @@ COMMERCE = re.compile(
 )
 SLOT_PREFIX = "decision:"
 SINGLE_CHOICE_SLOTS = {"payment_provider", "delivery_deadline", "budget"}
+logger = logging.getLogger("uvicorn.error.briefready.classification")
 SPECIFIC_FIRST = {
     Category.OBJECTIVE_SCOPE: ("scope", "project_objective"),
     Category.DELIVERABLES: ("required_pages", "deliverables"),
@@ -44,6 +46,10 @@ class DecisionAnalysis:
     requirements: tuple[Requirement, ...]
     categories: tuple[CategoryRule, ...]
     incomplete: bool = False
+    supported_candidates: int = 0
+    recovered_decisions: int = 0
+    unsupported_candidates: int = 0
+    coverage_limited: bool = False
 
     @property
     def blocker_ids(self) -> tuple[str, ...]:
@@ -186,9 +192,13 @@ def analyse_missing_decisions(
     }
     passages = [source.text[start:end].strip() for source in sources for start, end in decision_passages(source.text)]
     grounded_candidates = []
+    skipped = defaultdict(int)
+    transitions = defaultdict(int)
+    supported = recovered_count = unsupported = 0
     for candidate in candidates:
         evidence = validate_evidence(candidate.evidence, source_index)
         if not evidence or candidate.basis == CandidateBasis.INFERRED:
+            skipped["inferred" if evidence else "no_evidence"] += 1
             continue
         for atomic in atomic_candidates(candidate, evidence, source_index):
             grounded_candidates.append((atomic, evidence if atomic is candidate else validate_evidence(atomic.evidence, source_index)))
@@ -217,6 +227,7 @@ def analyse_missing_decisions(
             candidate = candidate.model_copy(update={"category": Category.CONSTRAINTS_INTEGRATIONS})
         available = slots[candidate.category]
         if not available:
+            skipped["inapplicable"] += 1
             continue
         key = action if action in available else _slot(candidate, available, [span.quote for span in evidence])
         if key is None:
@@ -257,6 +268,7 @@ def analyse_missing_decisions(
         )
         if DIRECT_SUPPORT_REASON in requirement.reason:
             if key is None:
+                unsupported += 1
                 continue
             recovered = None
             if candidate.ambiguity is None and candidate.ambiguity_scope is None and candidate.potential_conflict is None:
@@ -274,6 +286,13 @@ def analyse_missing_decisions(
                         break
             # Surface the supported decision topic without repeating an unsupported detail.
             requirement = recovered or requirement.model_copy(update={"requirement": DECISIONS[key].title})
+            if recovered:
+                recovered_count += 1
+            else:
+                unsupported += 1
+        else:
+            supported += 1
+        transitions[requirement.status.value] += 1
         (linked_core if answers_core else grouped)[identifier].append(requirement)
 
     requirements = []
@@ -307,6 +326,7 @@ def analyse_missing_decisions(
                     (key == "constraints_or_integrations" and requirement_facet(citation.quote)))
             ]
             if grounded:
+                recovered_count += len(grounded)
                 if identifier == CORE_ID:
                     for core_id, alternatives in group_core_decisions(grounded, source_index):
                         selected = _confirmed_or_unclear(linked_core.pop(core_id, []) or alternatives)
@@ -341,4 +361,12 @@ def analyse_missing_decisions(
 
     requirements.extend(_confirmed_or_unclear(grouped[key]) for key in sorted(grouped))
     requirements.extend(_confirmed_or_unclear(linked_core[key]) for key in sorted(linked_core))
-    return DecisionAnalysis(tuple(requirements), categories)
+    logger.info(
+        "Decision classification source_id=%s candidates=%d atomic=%d skipped=%s unsupported=%d "
+        "supported=%d recovered=%d classified=%s final=%s",
+        sources[0].source_id if sources else None, len(candidates), len(grounded_candidates), dict(skipped),
+        unsupported, supported, recovered_count, dict(transitions),
+        {status.value: sum(row.status == status for row in requirements) for status in RequirementStatus},
+    )
+    return DecisionAnalysis(tuple(requirements), categories, supported_candidates=supported,
+                            recovered_decisions=recovered_count, unsupported_candidates=unsupported)

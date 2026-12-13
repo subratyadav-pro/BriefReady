@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from .conflict_reconciliation import UNVERIFIED_CONFLICT_WARNING, reconcile_conf
 from .evidence_validator import EvidenceValidationError, index_sources, validate_evidence
 
 PROMPT_FILE = Path(__file__).resolve().parents[1] / "prompts" / "extraction.txt"
+logger = logging.getLogger("uvicorn.error.briefready.extraction")
 REPAIR_INSTRUCTION = (
     "\nThe previous response was invalid. Extract again from the original source records. "
     "Use the exact schema, include only quotations copied verbatim from their declared source, "
@@ -87,15 +89,20 @@ def parse_candidates(
         identifier: Source(source_id=identifier, kind=SourceKind.ORIGINAL, text=text)
         for identifier, text in source_texts.items()
     }
+    source_id = next(iter(source_index), None)
+    logger.info("Extraction parsed source_id=%s candidates=%d", source_id, len(result.candidates))
     try:
         verified = [validate_evidence(candidate.evidence, source_index) for candidate in result.candidates]
         if any(not spans for spans in verified):
             raise EvidenceValidationError("A candidate has no supporting citation.")
     except EvidenceValidationError:
+        logger.info("Extraction rejected source_id=%s stage=evidence", source_id)
         raise InvalidProviderOutput("A candidate was missing a verbatim quote from its declared source.", stage="evidence") from None
 
     links = {answer.source_id: answer.requirement_id for answer in clarifications}
     reconciled = reconcile_conflict_evidence(result.candidates, verified, source_index, links)
+    logger.info("Extraction grounded source_id=%s verified=%d retained=%d conflicts_removed=%d",
+                source_id, len(verified), len(reconciled), len(verified) - len(reconciled))
     output = ExtractionResult(candidates=reconciled)
     output._incomplete = len(reconciled) < len(result.candidates) or any(
         candidate.ambiguity == UNVERIFIED_CONFLICT_WARNING for candidate in reconciled

@@ -11,10 +11,16 @@ from ..engine.clarification_question_generator import generate_clarification_que
 from ..engine.missing_decision_analyser import DecisionAnalysis, analyse_missing_decisions
 from ..engine.readiness_calculator import calculate_readiness
 from ..engine.requirement_extractor import extract_requirements
-from ..schemas.analysis import Analysis, Question
-from .llm_provider import LLMProvider
+from ..schemas.analysis import Analysis, Question, RequirementStatus
+from .llm_provider import InvalidProviderOutput, LLMProvider
 
 INCOMPLETE_WARNING = "Some conflicting details couldn’t be verified. Review the original request before relying on this plan."
+COVERAGE_WARNING = "We verified only part of your request. Review the details below before relying on this plan."
+
+
+class UnusableAnalysis(InvalidProviderOutput):
+    """Extraction left no reliable coverage for a new analysis."""
+
 
 @dataclass(frozen=True)
 class ClarificationPlan:
@@ -32,7 +38,8 @@ async def build_decisions(
     decisions = analyse_missing_decisions(
         extraction.candidates, history.sources, context=context, clarifications=history.answers,
     )
-    return replace(decisions, incomplete=extraction._incomplete)
+    return replace(decisions, incomplete=extraction._incomplete,
+                   coverage_limited=bool(decisions.unsupported_candidates or not decisions.supported_candidates))
 
 
 async def build_clarification_plan(
@@ -54,6 +61,14 @@ async def build_analysis(
 ) -> Analysis:
     """Generate and validate the output snapshot from the current source history."""
     decisions = await build_decisions(history, settings=settings, provider=provider, context=context)
+    if not (decisions.supported_candidates or decisions.recovered_decisions):
+        raise UnusableAnalysis("No stated decision could be verified.", stage="coverage")
+    if not decisions.supported_candidates:
+        # With no usable extraction, retain recovered facts without declaring gaps
+        # that may only exist because the extraction missed part of the request.
+        decisions = replace(decisions, requirements=tuple(
+            item for item in decisions.requirements if item.status != RequirementStatus.MISSING
+        ))
     return assemble_analysis(history, decisions, analysis_id=analysis_id, revision=revision)
 
 
@@ -75,6 +90,6 @@ def assemble_analysis(
         warnings=["Readiness measures category completion and is a planning heuristic."] + (
             [INCOMPLETE_WARNING]
             if decisions.incomplete else []
-        ),
+        ) + ([COVERAGE_WARNING] if decisions.coverage_limited else []),
         clarifications=list(history.answers),
     )

@@ -19,6 +19,6 @@ app.add_middleware(
     allow_origins=settings.cors_origins,
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type"],
-    expose_headers=["Retry-After"],
+    expose_headers=["Retry-After", "X-Request-ID", "X-Analysis-Quality"],
 )
 app.include_router(router, prefix="/api")
