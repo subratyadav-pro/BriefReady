@@ -61,6 +61,10 @@ The follow-up release preparation adds a static offline hosting build that hides
 
 ## Security and release limitations
 
+### Manual bookstore retest on the fix branch
+
+The one-request Free-tier retest on `3b651647efd7f3118bccdf11b5be418701d1b965` used the original bookstore request, with repairs and retries disabled. Gemini and BriefReady returned HTTP 200. End-to-end analysis took 4.441 seconds. The signed result warned that some conflicting details could not be verified. It confirmed seven independently supported capabilities and left mobile support unclear. The two registration candidates cited verbatim fragments, but the conflict reconciler could not bind them to verified opposing instructions. The result omitted the registration disagreement and offered no linked question about it. This failed the live acceptance gate, so the fix was not merged or promoted. `v1.0.0-rc.2` remains the stable candidate.
+
 - Production requires exact HTTPS CORS origins and a persistent signing secret. Hosted frontend builds use an explicit HTTPS API origin. Secrets stay on the server and QA checks credentials, safe rendering, invalid bodies, fabricated evidence, duplicate requests and tampered snapshots.
 - The engine treats client messages and provider candidates as untrusted data. Unverified output can fail the request, and exact quotes do not guarantee a correct interpretation. Some ambiguous multi-clause requests still need manual review.
 - BriefReady keeps working requests in browser memory and does not persist a database or log request bodies. The provider's retention, data-use and regional terms still apply. Keep confidential texts out of the demonstration.

@@ -208,6 +208,8 @@ The verified release suite passed **350 offline checks**, including **276 backen
 
 The corrected engine’s latest live evaluation used **three Gemini requests** on independently labeled synthetic inputs. It matched **13/13 expected decisions** and **17/17 exact evidence spans**. The small evaluation covers selected scenarios. Raw extraction missed some expected facts, and these results cannot establish universal AI accuracy.
 
+A separate one-request manual-failure retest on the fix branch returned a partial bookstore analysis. The live response did not surface the registration conflict, so the fix remains outside the stable release. See the release assessment for the acceptance result.
+
 ## Security, privacy, and limitations
 
 - Provider keys and the signing key stay in the backend environment. A signed snapshot protects integrity during refinement. Production uses a persistent signing key to accept valid snapshots after a restart.
