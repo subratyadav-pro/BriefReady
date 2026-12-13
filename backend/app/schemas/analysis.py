@@ -48,6 +48,28 @@ class Priority(StrEnum):
     NORMAL = "normal"
 
 
+class ScopePriority(StrEnum):
+    MUST_HAVE = "must_have"
+    SHOULD_HAVE = "should_have"
+    COULD_HAVE = "could_have"
+    OUT_OF_SCOPE = "out_of_scope"
+
+
+class PrioritySource(StrEnum):
+    REQUEST = "request"
+    USER = "user"
+
+
+class RequirementFacet(StrEnum):
+    QUALITY = "quality"
+    DEPENDENCY = "dependency"
+
+
+class PriorityAssignment(ContractModel):
+    value: ScopePriority
+    source: PrioritySource
+
+
 class Source(ContractModel):
     model_config = ConfigDict(frozen=True)
 
@@ -85,6 +107,9 @@ class Requirement(ContractModel):
     critical: Annotated[bool, Field(strict=True)]
     review_status: ReviewStatus
     origin: Origin
+    # Omit absent annotations so previously signed snapshots retain their exact payload.
+    facet: RequirementFacet | None = Field(default=None, exclude_if=lambda value: value is None)
+    scope_priority: PriorityAssignment | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def check_evidence(self) -> Self:

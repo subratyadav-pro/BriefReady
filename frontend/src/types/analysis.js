@@ -16,8 +16,26 @@ const categoryLabels = {
 
 export const statusLabels = { confirmed: 'Clear from your request', unclear: 'Needs more details', missing: 'Not provided' };
 export const reviewLabels = { pending: 'To check', verified: 'Checked', edited: 'Edited' };
+export const scopePriorityLabels = {
+  must_have: 'Must have',
+  should_have: 'Should have',
+  could_have: 'Could have',
+  out_of_scope: 'Not included in the current scope',
+};
+export const requirementFacetLabels = { quality: 'How well it needs to work', dependency: 'What it depends on' };
 export const categoryLabel = (category) => categoryLabels[category] ?? category;
 export const characterCount = (text) => Array.from(text).length;
+
+export function scopePrioritySummary(item) {
+  if (item.scope_priority) {
+    const { source, value } = item.scope_priority;
+    return `${scopePriorityLabels[value]} · ${source === 'user' ? 'Set by you' : 'From your request'}`;
+  }
+  if (item.status !== 'confirmed') return '';
+  if (item.critical) return 'Suggested priority: Must have';
+  if (['functional_features', 'deliverables'].includes(item.category)) return 'Suggested priority: Should have';
+  return '';
+}
 
 export function decisionProgress(requirements, categories) {
   const applicable = new Set(categories.filter((row) => row.applicable).map((row) => row.category));

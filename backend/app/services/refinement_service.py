@@ -15,7 +15,10 @@ from ..engine.evidence_validator import index_sources, validate_evidence
 from ..engine.functional_groups import core_child_id, is_core_id
 from ..engine.missing_decision_analyser import SLOT_PREFIX, DecisionAnalysis, infer_project_context
 from ..engine.requirement_classifier import DIRECT_SUPPORT_REASON, OPPOSITE_STATEMENT_REASON, classify_candidate
-from ..schemas.analysis import Analysis, Clarification, Origin, Requirement, RequirementStatus, ReviewStatus
+from ..engine.requirement_metadata import explicit_priority
+from ..schemas.analysis import (
+    Analysis, Clarification, Origin, PriorityAssignment, PrioritySource, Requirement, RequirementStatus, ReviewStatus,
+)
 from ..schemas.extraction import CandidateBasis, CandidateQuote, RequirementCandidate
 from ..schemas.requests import RefineRequest, RequirementEdit
 from .analysis_service import assemble_analysis, build_decisions
@@ -56,6 +59,10 @@ def _reclassify(
 
 
 def _apply_edit(item: Requirement, edit: RequirementEdit, history: ClarificationHistory) -> Requirement:
+    if "scope_priority" in edit.model_fields_set:
+        selected = (PriorityAssignment(value=edit.scope_priority, source=PrioritySource.USER) if edit.scope_priority
+                    else explicit_priority(item, index_sources(history.sources)))
+        item = item.model_copy(update={"scope_priority": selected})
     if edit.proposed_text is None or edit.proposed_text == item.requirement:
         return item.model_copy(update={"review_status": edit.review_status or item.review_status})
     updated = _reclassify(item, edit.proposed_text, history, _citations(item))
@@ -68,6 +75,8 @@ def _apply_edit(item: Requirement, edit: RequirementEdit, history: Clarification
     return updated.model_copy(update={
         "status": status, "reason": reason, "origin": Origin.USER,
         "review_status": edit.review_status or ReviewStatus.EDITED,
+        "scope_priority": (item.scope_priority if item.scope_priority and item.scope_priority.source == PrioritySource.USER
+                           else updated.scope_priority),
     })
 
 
@@ -108,9 +117,24 @@ def _bind_previous_ids(
             by_evidence[_evidence_key(item)].append(item.id)
     current_ids = {item.id for item in current}
     prior_core = {item.id: item for item in previous if is_core_id(item.id) and item.evidence}
+    prior_facets = {item.id: item.facet for item in previous if item.facet}
     answer_sources = {answer.source_id: answer.requirement_id for answer in new_answers}
+    linked_facets = defaultdict(list)
+    for item in current:
+        targets = {answer_sources.get(span.source_id) for span in item.evidence} - {None}
+        if len(targets) == 1 and item.facet:
+            target = targets.pop()
+            if prior_facets.get(target) == item.facet:
+                linked_facets[target].append(item.id)
+    facet_replacements = {matches[0]: target for target, matches in linked_facets.items() if len(matches) == 1}
     renamed = {}
     for item in current:
+        if item.id in facet_replacements:
+            identifier = facet_replacements[item.id]
+            renamed[identifier] = item.model_copy(update={"id": identifier})
+            continue
+        if item.id in facet_replacements.values():
+            continue
         if is_core_id(item.id):
             matches = [identifier for identifier, prior in prior_core.items() if _same_core(prior, item)]
             linked = any(answer_sources.get(span.source_id) == item.id for span in item.evidence)
@@ -272,6 +296,8 @@ def _reconcile(
             item = candidate.model_copy(update={"review_status": old.review_status})
         else:
             item = candidate
+        if old.scope_priority and old.scope_priority.source == PrioritySource.USER:
+            item = item.model_copy(update={"scope_priority": old.scope_priority})
         merged.append(item)
     merged.extend(fresh.values())
     return tuple(merged)
