@@ -11,13 +11,16 @@ from ..engine.ambiguity_detector import (
     ANSWER_RECONCILIATION_REASON, CALENDAR_DATE, CONTRADICTION_REASON, MONEY, SUPERSEDES, deadline_values,
 )
 from ..engine.clarification_history import ClarificationHistory
+from ..engine.clarification_question_generator import conflict_options, payment_provider_choice
+from ..engine.conflict_reconciliation import instruction
 from ..engine.evidence_validator import index_sources, validate_evidence
 from ..engine.functional_groups import core_child_id, is_core_id
 from ..engine.missing_decision_analyser import SLOT_PREFIX, DecisionAnalysis, infer_project_context
 from ..engine.requirement_classifier import DIRECT_SUPPORT_REASON, OPPOSITE_STATEMENT_REASON, classify_candidate
 from ..engine.requirement_metadata import explicit_priority
 from ..schemas.analysis import (
-    Analysis, Clarification, Origin, PriorityAssignment, PrioritySource, Requirement, RequirementStatus, ReviewStatus,
+    Analysis, Clarification, ConflictResolution, Origin, PriorityAssignment, PrioritySource,
+    Requirement, RequirementStatus, ReviewStatus,
 )
 from ..schemas.extraction import CandidateBasis, CandidateQuote, RequirementCandidate
 from ..schemas.requests import RefineRequest, RequirementEdit
@@ -209,13 +212,44 @@ def _explicit_correction(
     return corrected if corrected.status == RequirementStatus.CONFIRMED else None
 
 
+def _resolve_conflict(item: Requirement, history: ClarificationHistory, answer: Clarification) -> Requirement:
+    options = conflict_options(item, index_sources(history.sources)) or ()
+    quote = next((span for span in options if span.quote == answer.answer), None)
+    command = instruction(answer.answer.strip())
+    same_scope = bool(command and any(
+        prior.scope[1:4] == command.scope[1:4] for span in options if (prior := instruction(span.quote))
+    ))
+    direct_value = item.category in (Category.TIMELINE, Category.BUDGET) and _is_direct_value(answer)
+    direct_provider = item.id == "decision:payment_provider" and payment_provider_choice(answer.answer)
+    if not options or not (quote or (answer.resolution == ConflictResolution.CUSTOM
+                                     and (same_scope or direct_value or direct_provider))):
+        reason = "The last answer didn’t give a clear replacement."
+        return item if reason in item.reason else item.model_copy(update={"reason": f"{item.reason} {reason}"})
+
+    source = next(source for source in history.sources if source.source_id == answer.source_id)
+    isolation = ClarificationHistory((source,), (answer,))
+    checked = _structured_answer(item, isolation, [answer]) if direct_value else None
+    if checked is None:
+        checked = _reclassify(item, answer.answer.strip(), isolation, [
+            CandidateQuote(source_id=answer.source_id, quote=answer.answer),
+        ])
+    spans = [*checked.evidence, *([quote] if quote else [])]
+    return checked.model_copy(update={
+        "evidence": spans,
+        "reason": "You chose which instruction to follow." if checked.status == RequirementStatus.CONFIRMED else checked.reason,
+        "origin": Origin.USER,
+    })
+
+
 def _refresh_answered(
     previous: Requirement, current: Requirement | None, history: ClarificationHistory, answers: Sequence[Clarification],
 ) -> Requirement:
+    latest = answers[-1]
+    if latest.resolution is not None:
+        return _resolve_conflict(previous, history, latest)
     if structured := _structured_answer(previous, history, answers):
         return structured
 
-    latest = answers[-1]
     if corrected := _explicit_correction(previous, history, latest):
         return corrected
     if current is not None and any(span.source_id == latest.source_id for span in current.evidence):
@@ -306,6 +340,10 @@ def _reconcile(
 def _carry_forward(old: Requirement, history: ClarificationHistory) -> Requirement:
     if old.status != RequirementStatus.CONFIRMED:
         return old
+    accepted_sources = {answer.source_id for answer in history.answers if answer.requirement_id == old.id and answer.resolution}
+    if any(span.source_id in accepted_sources for span in old.evidence):
+        # The superseded instruction is kept in the history, outside the current resolution.
+        return old
     checked = _reclassify(old, old.requirement, history, _citations(old))
     if checked.status == RequirementStatus.UNCLEAR and checked.reason != DIRECT_SUPPORT_REASON:
         return old.model_copy(update={
@@ -322,7 +360,7 @@ async def refine_analysis(
     if request.answers:
         history = history.record(request.answers, requirements=previous.requirements, questions=previous.questions)
         new_answers = history.answers[len(previous.clarifications):]
-        if all(_is_direct_value(answer) for answer in new_answers):
+        if all(answer.resolution is not None or _is_direct_value(answer) for answer in new_answers):
             recomputed = DecisionAnalysis(
                 tuple(previous.requirements), category_rules(infer_project_context(history.sources)),
             )

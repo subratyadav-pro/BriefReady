@@ -237,6 +237,103 @@ def test_edit_only_rebuilds_output_without_provider(offline_provider):
     assert len(offline_provider.calls) == 1
 
 
+@pytest.fixture
+def archive_conflict(monkeypatch, offline_provider):
+    quotes = ("Staff must archive closed cases.", "Staff must not archive closed cases.", "Upload intake forms.")
+
+    async def complete(*, source_data, **kwargs):
+        sources = json.loads(source_data)["sources"]
+        offline_provider.calls.append(sources)
+        return json.dumps({"candidates": [{
+            "category": "functional_features", "statement": quote, "basis": "explicit",
+            "evidence": [{"source_id": sources[0]["source_id"], "quote": quote}],
+            "ambiguity": None, "potential_conflict": "Opposing directions." if index < 2 else None,
+        } for index, quote in enumerate(quotes)]})
+
+    monkeypatch.setattr(offline_provider, "complete", complete)
+    result = analyze("📁 Case handling\n" + "\n".join(quotes))
+    question = next(question for question in result.questions if question.conflict_evidence)
+    assert {span.quote for span in question.conflict_evidence} == set(quotes[:2])
+    assert all(result.sources[0].text[span.start:span.end] == span.quote for span in question.conflict_evidence)
+    return result, question, quotes
+
+
+@pytest.mark.parametrize("mode", ["source", "custom"])
+def test_resolve_an_archive_conflict_without_provider_and_keep_provenance(archive_conflict, offline_provider, mode):
+    first, question, quotes = archive_conflict
+    revised = snapshot(refine(first, answers=[{
+        "requirement_id": question.requirement_id, "question_id": question.id, "answer": quotes[1], "resolution": mode,
+    }]))
+    chosen = next(item for item in revised.requirements if item.id == question.requirement_id)
+    assert chosen.status == "confirmed" and chosen.requirement == quotes[1]
+    assert [span.quote for span in chosen.evidence] == [quotes[1], quotes[1]]
+    assert next(item for item in revised.requirements if item.requirement == quotes[2]) == next(
+        item for item in first.requirements if item.requirement == quotes[2]
+    )
+    assert revised.analysis_id == first.analysis_id and revised.revision == first.revision + 1
+    assert revised.sources[0] == first.sources[0] and revised.clarifications[-1].resolution == mode
+    assert all(item.id != question.id for item in revised.questions)
+    later = snapshot(refine(revised, answers=[{
+        "requirement_id": "decision:delivery_deadline", "answer": "Deliver by 2027-06-01.",
+    }]))
+    assert next(item for item in later.requirements if item.id == question.requirement_id) == chosen
+    assert len(offline_provider.calls) == 1
+
+
+def test_unrelated_custom_resolution_stays_open_and_is_recorded(archive_conflict, offline_provider):
+    first, question, _ = archive_conflict
+    revised = snapshot(refine(first, answers=[{
+        "requirement_id": question.requirement_id, "question_id": question.id,
+        "answer": "Open a cafeteria.", "resolution": "custom",
+    }]))
+    follow_up = next(item for item in revised.questions if item.id == question.id)
+    assert follow_up.follow_up and follow_up.conflict_evidence == question.conflict_evidence
+    assert revised.clarifications[-1].answer == "Open a cafeteria."
+    assert next(item for item in revised.requirements if item.id == question.requirement_id).status == "unclear"
+    assert len(offline_provider.calls) == 1
+
+
+def test_rejects_invented_option_and_tampered_conflict_options(archive_conflict, offline_provider):
+    first, question, quotes = archive_conflict
+    answer = {"requirement_id": question.requirement_id, "question_id": question.id,
+              "answer": quotes[2], "resolution": "source"}
+    assert refine(first, answers=[answer]).status_code == 422
+    data = first.model_dump(mode="json")
+    next(item for item in data["questions"] if item["id"] == question.id)["conflict_evidence"].reverse()
+    answer["answer"] = quotes[1]
+    result = asyncio.run(request_api("POST", "/api/refine", json={"previous": data, "answers": [answer]}))
+    assert result.status_code == 400 and result.json()["error"]["code"] == "invalid_snapshot"
+    assert len(offline_provider.calls) == 1
+
+
+@pytest.mark.parametrize(("category", "facts", "replacement"), [
+    ("timeline", ("Deliver by 2027-06-01.", "Deliver by 2027-06-14."), "Deliver by 2027-06-25."),
+    ("budget", ("The budget is USD 5,000.", "The budget is USD 6,000."), "The budget is USD 7,000."),
+])
+def test_contextual_numeric_conflicts_accept_a_new_direct_value(monkeypatch, offline_provider, category, facts, replacement):
+    async def complete(*, source_data, **kwargs):
+        sources = json.loads(source_data)["sources"]
+        offline_provider.calls.append(sources)
+        return json.dumps({"candidates": [{
+            "category": category, "statement": fact, "basis": "explicit",
+            "evidence": [{"source_id": sources[0]["source_id"], "quote": fact}],
+            "ambiguity": None, "potential_conflict": None,
+        } for fact in facts]})
+
+    monkeypatch.setattr(offline_provider, "complete", complete)
+    first = analyze("\n".join(facts))
+    question = next(question for question in first.questions if question.conflict_evidence)
+    assert {span.quote for span in question.conflict_evidence} == set(facts)
+    revised = snapshot(refine(first, answers=[{
+        "requirement_id": question.requirement_id, "question_id": question.id,
+        "answer": replacement, "resolution": "custom",
+    }]))
+    updated = next(item for item in revised.requirements if item.id == question.requirement_id)
+    assert updated.status == "confirmed" and updated.requirement == replacement
+    assert updated.evidence[0].quote == replacement and revised.sources[0] == first.sources[0]
+    assert len(offline_provider.calls) == 1
+
+
 def test_scope_priority_is_signed_and_editable_without_reclassifying_or_consuming_quota(offline_provider):
     text = "Must have: Export incident reports."
     first = analyze(text)

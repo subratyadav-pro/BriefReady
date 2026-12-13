@@ -63,7 +63,7 @@ def instruction(text: str, shared: Sequence[str] = ()) -> Instruction | None:
     return Instruction((condition, actor, commitment, body, trailer), bool(negation))
 
 
-def _verified_instruction(source: Source, span: Evidence) -> Instruction | None:
+def verified_instruction(source: Source, span: Evidence) -> Instruction | None:
     for left, right, conditions in scoped_decision_passages(source.text):
         if left <= span.start < span.end <= right and _normalized(span.quote) == _normalized(source.text[left:right]):
             return instruction(span.quote, conditions)
@@ -78,7 +78,7 @@ def _candidate_anchors(
     anchors: dict[tuple[str, str], set[Instruction | None]] = defaultdict(set)
     for span in evidence:
         if _normalized(span.quote) == _normalized(candidate.statement):
-            anchors[span.source_id, span.quote].add(_verified_instruction(sources[span.source_id], span))
+            anchors[span.source_id, span.quote].add(verified_instruction(sources[span.source_id], span))
     return [(CandidateQuote(source_id=source_id, quote=quote), key)
             for (source_id, quote), keys in anchors.items() if len(keys) == 1
             and (key := next(iter(keys))) is not None]
