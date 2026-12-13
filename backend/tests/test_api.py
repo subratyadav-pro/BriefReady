@@ -237,6 +237,28 @@ def test_edit_only_rebuilds_output_without_provider(offline_provider):
     assert len(offline_provider.calls) == 1
 
 
+def test_analysis_isolates_an_unverifiable_conflict_without_hiding_the_gap(monkeypatch, offline_provider):
+    source = "Build a shop dashboard. Registration is required, but guest checkout is needed. Budget around ₹30,000."
+
+    async def complete(*, source_data, **kwargs):
+        record = json.loads(source_data)["sources"][0]
+        return json.dumps({"candidates": [
+            {"category": category, "statement": statement, "basis": "explicit", "ambiguity": None,
+             "potential_conflict": conflict, "evidence": [{"source_id": record["source_id"], "quote": quote}]}
+            for category, statement, quote, conflict in (
+                ("deliverables", "Build a shop dashboard.", "Build a shop dashboard.", None),
+                ("functional_features", "Registration is optional.", "Registration is required", "Checkout rules conflict."),
+            )
+        ]})
+
+    monkeypatch.setattr(offline_provider, "complete", complete)
+    result = analyze(source)
+    assert result.sources[0].text == source
+    assert any(item.status == "confirmed" and item.requirement == "Build a shop dashboard." for item in result.requirements)
+    assert all(item.requirement != "Registration is optional." for item in result.requirements)
+    assert any("conflicting details couldn’t be verified" in warning for warning in result.warnings)
+
+
 @pytest.fixture
 def archive_conflict(monkeypatch, offline_provider):
     quotes = ("Staff must archive closed cases.", "Staff must not archive closed cases.", "Upload intake forms.")

@@ -108,12 +108,14 @@ def reconcile_conflict_evidence(
         for quote, key in row:
             by_scope[scope_for(quote, key, key.negative)].append(quote)
     reconciled = []
+    rejected = False
     for candidate, row, needs in zip(candidates, anchors, needs_reconciliation):
         if not needs:
             reconciled.append(candidate)
             continue
         if not row:
-            raise InvalidProviderOutput("A potential conflict needs verifiable evidence for both instructions.", stage="conflict")
+            rejected = True
+            continue
         opposing = [other for quote, key in row for other in by_scope[scope_for(quote, key, not key.negative)]]
         if opposing:
             unique = {(item.source_id, item.quote): item for item in [*candidate.evidence, *opposing]}
@@ -123,6 +125,8 @@ def reconcile_conflict_evidence(
             update = {"ambiguity": UNVERIFIED_CONFLICT_WARNING, "ambiguity_scope": AmbiguityScope.DECISION,
                       "potential_conflict": None}
         reconciled.append(candidate.model_copy(update=update))
+    if rejected and not reconciled:
+        raise InvalidProviderOutput("A potential conflict needs verifiable evidence for both instructions.", stage="conflict")
     return reconciled
 
 

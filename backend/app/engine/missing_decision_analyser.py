@@ -42,6 +42,7 @@ SPECIFIC_FIRST = {
 class DecisionAnalysis:
     requirements: tuple[Requirement, ...]
     categories: tuple[CategoryRule, ...]
+    incomplete: bool = False
 
     @property
     def blocker_ids(self) -> tuple[str, ...]:

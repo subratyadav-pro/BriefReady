@@ -1,6 +1,6 @@
 """Orchestrate offline-testable analysis without coupling it to HTTP endpoints."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from uuid import uuid4
 
 from ..config.categories import ProjectContext
@@ -14,6 +14,7 @@ from ..engine.requirement_extractor import extract_requirements
 from ..schemas.analysis import Analysis, Question
 from .llm_provider import LLMProvider
 
+INCOMPLETE_WARNING = "Some conflicting details couldn’t be verified. Review the original request before relying on this plan."
 
 @dataclass(frozen=True)
 class ClarificationPlan:
@@ -28,9 +29,10 @@ async def build_decisions(
     extraction = await extract_requirements(
         history.sources, settings=settings, provider=provider, clarifications=history.answers,
     )
-    return analyse_missing_decisions(
+    decisions = analyse_missing_decisions(
         extraction.candidates, history.sources, context=context, clarifications=history.answers,
     )
+    return replace(decisions, incomplete=extraction._incomplete)
 
 
 async def build_clarification_plan(
@@ -70,6 +72,9 @@ def assemble_analysis(
         readiness=readiness,
         brief=generate_project_brief(requirements, questions, readiness),
         checklist=generate_deliverables_checklist(requirements),
-        warnings=["Readiness measures category completion and is a planning heuristic."],
+        warnings=["Readiness measures category completion and is a planning heuristic."] + (
+            [INCOMPLETE_WARNING]
+            if decisions.incomplete else []
+        ),
         clarifications=list(history.answers),
     )

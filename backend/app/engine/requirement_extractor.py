@@ -95,4 +95,7 @@ def parse_candidates(
         raise InvalidProviderOutput("A candidate was missing a verbatim quote from its declared source.", stage="evidence") from None
 
     links = {answer.source_id: answer.requirement_id for answer in clarifications}
-    return ExtractionResult(candidates=reconcile_conflict_evidence(result.candidates, verified, source_index, links))
+    reconciled = reconcile_conflict_evidence(result.candidates, verified, source_index, links)
+    output = ExtractionResult(candidates=reconciled)
+    output._incomplete = len(reconciled) < len(result.candidates)
+    return output
