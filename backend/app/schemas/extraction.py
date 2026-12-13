@@ -1,6 +1,6 @@
 from enum import StrEnum
 
-from pydantic import model_validator
+from pydantic import PrivateAttr, model_validator
 
 from .analysis import ContractModel, Text
 from ..config.categories import Category
@@ -41,3 +41,4 @@ class RequirementCandidate(ContractModel):
 
 class ExtractionResult(ContractModel):
     candidates: list[RequirementCandidate]
+    _incomplete: bool = PrivateAttr(default=False)

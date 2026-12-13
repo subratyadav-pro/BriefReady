@@ -7,7 +7,7 @@ from datetime import date
 from decimal import Decimal
 
 from ..config.categories import Category
-from ..config.feature_rules import OPEN_IMPLEMENTATION
+from ..config.feature_rules import FEATURE_CONDITION, OPEN_IMPLEMENTATION, bare_capability
 from ..schemas.analysis import Evidence, Source, SourceKind
 from ..schemas.extraction import RequirementCandidate
 from .conflict_reconciliation import UNVERIFIED_CONFLICT_WARNING
@@ -27,6 +27,12 @@ TIMELINE_LABEL = re.compile(r"\b(?:deliver(?:y)?|deadline|launch|go live|ship)\b
 BUDGET_LABEL = re.compile(r"\b(?:total budget|project budget|budget|spending cap|budget cap)\b", re.IGNORECASE)
 NEGATION = re.compile(
     r"\b(?:no|never|not|without|exclude[sd]?|prohibit(?:ed|s)?)\b|n['’]t\b", re.IGNORECASE,
+)
+COORDINATED_SUFFIX = re.compile(r"(?:,\s*(?:and\s+)?|\s+and\s+)$", re.I)
+SHARED_QUALIFIER = re.compile(r"\b(?:only|except|before|after|when|until|either|neither|without)\b", re.I)
+DEVICE_CAPABILITY = re.compile(
+    r"(?:work|run|operate|function|display) on (?:mobile phones?|phones?|smartphones?|tablets?|mobile devices?|small screens?)|be responsive",
+    re.I,
 )
 SUPERSEDES = re.compile(
     r"^\s*(?:correction\b|(?:please\s+)?(?:replace|supersede|disregard|ignore)\b.*\b"
@@ -118,7 +124,22 @@ def assess_ambiguity(
 ) -> AmbiguityAssessment:
     clauses = [(span.source_id, enclosing_clause(sources[span.source_id], span)) for span in evidence]
     issues = []
-    texts = [candidate.statement, *(clause for _, clause in clauses)]
+    texts = [candidate.statement]
+    for span, (_, clause) in zip(evidence, clauses, strict=True):
+        quote = span.quote.strip().rstrip(".!")
+        body = clause.strip().rstrip(".!")
+        # A final coordinated action can be specific despite a vague sibling.
+        # Preserve the entire passage whenever it may qualify that action.
+        if (
+            candidate.statement.strip().rstrip(".!") == quote
+            and body.endswith(quote)
+            and COORDINATED_SUFFIX.search(body[:-len(quote)])
+            and (bare_capability(quote) or DEVICE_CAPABILITY.fullmatch(quote))
+            and not any(rule.search(clause) for rule in (FEATURE_CONDITION, NEGATION, TENTATIVE, SHARED_QUALIFIER))
+        ):
+            texts.append(quote)
+        else:
+            texts.append(clause)
     if any(text.rstrip().endswith("?") for text in texts):
         issues.append("The source asks a question and does not state a decision.")
     if any(VAGUE.search(text) or TENTATIVE.search(text) for text in texts):

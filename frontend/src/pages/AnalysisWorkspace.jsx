@@ -247,7 +247,9 @@ export default function AnalysisWorkspace({ client = briefReadyClient }) {
           </section> : <RequestForm key={requestVersion} text={text} onChange={setText} onAnalyze={analyze} error={errors.analyze}
             analyzing={operation === 'analyze'} busy={busy} analyzed={Boolean(analysis)} />)}
           {analysis ? <>
-            {tab === 'describe' && requestChanged && <p className="quiet-note">Check your changed request to update the plan. You can still review your last checked version.</p>}
+            {requestChanged && <p className="quiet-note" role="status">Showing the last checked request. These results and readiness scores are from the earlier request.</p>}
+            {analysis.warnings.filter((warning) => warning.startsWith('Some conflicting details')).map((warning) =>
+              <p className="quiet-note" role="status" key={warning}>{warning}</p>)}
             {tab === 'requirements' && <RequirementsPanel key={`${mode}-${analysis.analysis_id}-${selectionVersion}`}
               requirements={analysis.requirements} selectedId={selectedId} onSelect={selectRequirement}
               onSave={(edit) => refine({ edits: [edit] }, 'edit')} busy={busy} error={demo ? '' : errors.edit} demo={demo} />}
