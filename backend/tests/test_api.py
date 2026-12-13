@@ -390,6 +390,95 @@ def test_payment_service_refinement_adds_no_generic_blocker(monkeypatch, offline
     assert refine(tampered, edits=[{"requirement_id": payment_id, "review_status": "verified"}]).status_code == 400
 
 
+def test_refinement_preserves_exact_unrelated_evidence_when_the_model_resegments_it(monkeypatch, offline_provider):
+    original = "Build an online store. Customers must search the catalog and filter books by genre. Accept online payments."
+    long_quote = "Customers must search the catalog and filter books by genre."
+    short_quotes = ("Customers must search the catalog", "filter books by genre.")
+    answer = "Use Stripe as the payment provider."
+
+    async def complete(*, source_data, **_):
+        sources = json.loads(source_data)["sources"]
+        core_quotes = (long_quote,) if len(sources) == 1 else short_quotes
+        facts = [(sources[0], text, "functional_features") for text in (*core_quotes, "Accept online payments.")]
+        if len(sources) > 1:
+            facts.append((sources[-1], answer, "constraints_integrations"))
+        return json.dumps({"candidates": [
+            {"category": category, "statement": text, "basis": "explicit", "ambiguity": None,
+             "potential_conflict": None, "evidence": [{"source_id": source["source_id"], "quote": text}]}
+            for source, text, category in facts
+        ]})
+
+    monkeypatch.setattr(offline_provider, "complete", complete)
+    before = analyze(original)
+    payment = "decision:payment_provider"
+    q = next(q for q in before.questions if q.requirement_id == payment)
+    after = snapshot(refine(before, answers=[{"requirement_id": payment, "question_id": q.id, "answer": answer}]))
+    old, new = ({item.id: item for item in result.requirements} for result in (before, after))
+    assert new["decision:core_functionality"] == old["decision:core_functionality"]
+    assert [span.quote for span in new["decision:core_functionality"].evidence] == [long_quote]
+    assert new[payment].evidence[0].quote == answer
+    assert new[payment].evidence[0].source_id == after.sources[-1].source_id
+    assert after.sources[:-1] == before.sources
+    assert after.analysis_id == before.analysis_id and after.revision == before.revision + 1
+    assert set(after.readiness.blocker_ids) == set(before.readiness.blocker_ids) - {payment}
+
+
+def test_linked_answer_updates_only_its_isolated_core_decision(monkeypatch, offline_provider):
+    auth, notification, answer = "Members must sign in.", "Maybe send outage notifications.", "Send outage notifications."
+
+    async def complete(*, source_data, **_):
+        sources = json.loads(source_data)["sources"]
+        citations = [(sources[0], auth), (sources[0], notification)]
+        if len(sources) > 1:
+            citations.append((sources[-1], answer))
+        return json.dumps({"candidates": [
+            {"category": "functional_features", "statement": quote, "basis": "explicit", "ambiguity": None,
+             "potential_conflict": None, "evidence": [{"source_id": src["source_id"], "quote": quote}]}
+            for src, quote in citations
+        ]})
+
+    monkeypatch.setattr(offline_provider, "complete", complete)
+    before = analyze(f"{auth} {notification}")
+    feature = next(item for item in before.requirements if item.requirement == notification)
+    assert feature.status == "unclear"
+    question = next(q for q in before.questions if q.requirement_id == feature.id)
+    after = snapshot(refine(before, answers=[{"requirement_id": feature.id, "question_id": question.id, "answer": answer}]))
+    before_rows, after_rows = ({item.id: item for item in result.requirements} for result in (before, after))
+    assert after_rows[feature.id].status == "confirmed"
+    assert any(span.source_id == after.sources[-1].source_id and span.quote == answer
+               for span in after_rows[feature.id].evidence)
+    assert after_rows["decision:core_functionality"] == before_rows["decision:core_functionality"]
+    assert all(q.requirement_id != feature.id for q in after.questions)
+
+
+def test_newly_extracted_earlier_action_does_not_take_an_established_id(monkeypatch, offline_provider):
+    auth, notification = "Members must sign in.", "Send outage notifications."
+    payment, answer = "Accept online payments.", "Use Stripe as the payment provider."
+
+    async def complete(*, source_data, **_):
+        sources = json.loads(source_data)["sources"]
+        original = sources[0]
+        candidates = [(original, notification, "functional_features"), (original, payment, "functional_features")]
+        if len(sources) > 1:
+            candidates.extend([(original, auth, "functional_features"), (sources[-1], answer, "constraints_integrations")])
+        return json.dumps({"candidates": [
+            {"category": category, "statement": quote, "basis": "explicit", "ambiguity": None,
+             "potential_conflict": None, "evidence": [{"source_id": src["source_id"], "quote": quote}]}
+            for src, quote, category in candidates
+        ]})
+
+    monkeypatch.setattr(offline_provider, "complete", complete)
+    before = analyze(f"Build an online store. {auth} {notification} {payment}")
+    provider_id = "decision:payment_provider"
+    after = snapshot(refine(before, answers=[{"requirement_id": provider_id, "answer": answer}]))
+    old = next(item for item in before.requirements if item.requirement == notification)
+    updated = {item.id: item for item in after.requirements}
+    assert updated[old.id] == old
+    assert sum(item.requirement == notification for item in updated.values()) == 1
+    assert next(item for item in updated.values() if item.requirement == auth).id != old.id
+    assert set(after.readiness.blocker_ids) == set(before.readiness.blocker_ids) - {provider_id}
+
+
 @pytest.mark.parametrize(("upstream", "status", "code", "stage"), [
     (503, 502, "provider_unavailable", "unspecified"),
     (429, 429, "rate_limited", "unspecified"),

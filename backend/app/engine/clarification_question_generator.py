@@ -17,6 +17,11 @@ def _question_text(requirement: Requirement) -> str:
     key = requirement.id.removeprefix(SLOT_PREFIX) if requirement.id.startswith(SLOT_PREFIX) else ""
     rule = DECISIONS.get(key)
     conflict = any(reason in requirement.reason for reason in CONFLICT_REASONS)
+    if conflict and requirement.category == Category.FUNCTIONAL_FEATURES:
+        quotes = list(dict.fromkeys(span.quote for span in requirement.evidence))
+        if len(quotes) == 2 and all(len(quote) <= 180 for quote in quotes):
+            first, second = (" ".join(quote.split()) for quote in quotes)
+            return f'We found two conflicting instructions. “{first}” and “{second}” both appear in what you shared. Which should we follow?'
     if rule:
         return rule.conflict_question if conflict else rule.question
 

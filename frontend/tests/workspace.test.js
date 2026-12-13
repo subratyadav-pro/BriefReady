@@ -38,6 +38,9 @@ test('client wording explains the specific missing information and gives a reaso
   assert.match(questionWhy(date), /what can be ready in time/);
   assert.match(clientExplanation(date), /day, month, and year/);
   assert.match(clientQuestion(question, { ...date, reason: 'There is an unresolved contradiction.' }), /dates may conflict/);
+  const groundedConflict = 'We found two conflicting instructions. “Export reports.” and “Do not export reports.” both appear in what you shared. Which should we follow?';
+  assert.equal(clientQuestion({ ...question, text: groundedConflict },
+    { ...date, reason: 'There is an unresolved contradiction.' }), groundedConflict);
   const feature = { ...date, id: 'req-1', category: 'functional_features', requirement: 'Let customers save favorite books.' };
   assert.match(clientQuestion(question, feature), /Let customers save favorite books/);
   const owner = { ...date, id: 'decision:content_owner', category: 'responsibilities_content',
