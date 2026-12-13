@@ -18,12 +18,36 @@ NEGATIVE_COMMAND = re.compile(r"^(?:do not|don['’]t|never)\s+")
 SEPARATE_ACTION = re.compile(r"\b(?:and|or|but)\s+(?:[\w -]{1,45}\s+)?(?:must|shall|should|will)\b")
 ACTION_JOINT = re.compile(r"\b(?:and|or|but)\s+")
 SUBORDINATE_ACTOR = re.compile(r"\b(?:if|unless|before|after|when|whether|can|may|might|must|should|not)\b")
+ACCESS_REQUIRED = re.compile(
+    r"(?P<actor>[\w -]+?) (?:must|shall|need to) (?:create an account|register|log in|sign in) before "
+    r"(?P<action>purchasing|buying|checking out|viewing [\w -]+|accessing [\w -]+)"
+)
+ACCESS_OPTIONAL = re.compile(
+    r"(?:(?:i (?:also )?want )(?P<requested_actor>[\w -]+?) to |(?P<actor>[\w -]+?) (?:may|can) )"
+    r"(?P<action>purchase|buy|check out|view [\w -]+?|access [\w -]+?) "
+    r"(?:without (?:registering|an account|logging in|signing in)|anonymously|as guests)"
+)
+CHECKOUT_ACTIONS = {"purchasing", "buying", "checking out", "purchase", "buy", "check out"}
+ACCESS_QUALIFIER = re.compile(r"\b(?:if|unless|except|when|only|either|not|before|after|until|and|or|but)\b")
 
 
 @dataclass(frozen=True)
 class Instruction:
     scope: tuple[str, str, str, str, str]
     negative: bool
+
+
+def _access_policy(text: str, condition: str, trailer: str) -> Instruction | None:
+    required = ACCESS_REQUIRED.fullmatch(text)
+    match = required or ACCESS_OPTIONAL.fullmatch(text)
+    if not match:
+        return None
+    actor = match["actor"] or match["requested_actor"]
+    action = match["action"]
+    if SUBORDINATE_ACTOR.search(actor) or ACCESS_QUALIFIER.search(actor) or ACCESS_QUALIFIER.search(action):
+        return None
+    action = "checkout" if action in CHECKOUT_ACTIONS else re.sub(r"^(view|access)ing ", r"\1 ", action)
+    return Instruction((condition, actor, "access_policy", action, trailer), required is None)
 
 
 def _normalized(text: str) -> str:
@@ -45,6 +69,9 @@ def instruction(text: str, shared: Sequence[str] = ()) -> Instruction | None:
     trailer = _normalized((trailing or shared_trailing)[0]) if (trailing or shared_trailing) else ""
     if trailing:
         text = text[:trailing.start()].rstrip(" ,")
+
+    if policy := _access_policy(text, condition, trailer):
+        return policy
 
     modal = MODAL.fullmatch(text)
     if modal:
@@ -78,7 +105,15 @@ def _candidate_anchors(
     anchors: dict[tuple[str, str], set[Instruction | None]] = defaultdict(set)
     for span in evidence:
         if _normalized(span.quote) == _normalized(candidate.statement):
-            anchors[span.source_id, span.quote].add(verified_instruction(sources[span.source_id], span))
+            source = sources[span.source_id]
+            anchors[span.source_id, span.quote].add(verified_instruction(source, span))
+            if candidate.potential_conflict:
+                for left, right, conditions in scoped_decision_passages(source.text):
+                    if left <= span.start < span.end <= right:
+                        full = source.text[left:right].strip()
+                        policy = instruction(full, conditions)
+                        if policy and policy.scope[2] == "access_policy":
+                            anchors[span.source_id, full].add(policy)
     return [(CandidateQuote(source_id=source_id, quote=quote), key)
             for (source_id, quote), keys in anchors.items() if len(keys) == 1
             and (key := next(iter(keys))) is not None]
@@ -108,21 +143,29 @@ def reconcile_conflict_evidence(
         for quote, key in row:
             by_scope[scope_for(quote, key, key.negative)].append(quote)
     reconciled = []
+    rejected = False
     for candidate, row, needs in zip(candidates, anchors, needs_reconciliation):
         if not needs:
             reconciled.append(candidate)
             continue
         if not row:
-            raise InvalidProviderOutput("A potential conflict needs verifiable evidence for both instructions.", stage="conflict")
+            rejected = True
+            continue
         opposing = [other for quote, key in row for other in by_scope[scope_for(quote, key, not key.negative)]]
         if opposing:
-            unique = {(item.source_id, item.quote): item for item in [*candidate.evidence, *opposing]}
+            policy = next((quote for quote, key in row if key.scope[2] == "access_policy"), None)
+            own = [policy] if policy else candidate.evidence
+            unique = {(item.source_id, item.quote): item for item in [*own, *opposing]}
             update = {"evidence": list(unique.values())}
+            if policy:
+                update["statement"] = policy.quote
         else:
             # The exact action is useful. Its disputed interpretation cannot be confirmed.
             update = {"ambiguity": UNVERIFIED_CONFLICT_WARNING, "ambiguity_scope": AmbiguityScope.DECISION,
                       "potential_conflict": None}
         reconciled.append(candidate.model_copy(update=update))
+    if rejected and not reconciled:
+        raise InvalidProviderOutput("A potential conflict needs verifiable evidence for both instructions.", stage="conflict")
     return reconciled
 
 

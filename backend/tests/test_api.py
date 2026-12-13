@@ -237,6 +237,28 @@ def test_edit_only_rebuilds_output_without_provider(offline_provider):
     assert len(offline_provider.calls) == 1
 
 
+def test_analysis_isolates_an_unverifiable_conflict_without_hiding_the_gap(monkeypatch, offline_provider):
+    source = "Build a shop dashboard. Registration is required, but guest checkout is needed. Budget around ₹30,000."
+
+    async def complete(*, source_data, **kwargs):
+        record = json.loads(source_data)["sources"][0]
+        return json.dumps({"candidates": [
+            {"category": category, "statement": statement, "basis": "explicit", "ambiguity": None,
+             "potential_conflict": conflict, "evidence": [{"source_id": record["source_id"], "quote": quote}]}
+            for category, statement, quote, conflict in (
+                ("deliverables", "Build a shop dashboard.", "Build a shop dashboard.", None),
+                ("functional_features", "Registration is optional.", "Registration is required", "Checkout rules conflict."),
+            )
+        ]})
+
+    monkeypatch.setattr(offline_provider, "complete", complete)
+    result = analyze(source)
+    assert result.sources[0].text == source
+    assert any(item.status == "confirmed" and item.requirement == "Build a shop dashboard." for item in result.requirements)
+    assert all(item.requirement != "Registration is optional." for item in result.requirements)
+    assert any("conflicting details couldn’t be verified" in warning for warning in result.warnings)
+
+
 @pytest.fixture
 def archive_conflict(monkeypatch, offline_provider):
     quotes = ("Staff must archive closed cases.", "Staff must not archive closed cases.", "Upload intake forms.")
@@ -826,3 +848,61 @@ else:
     tampered = json.loads(signed.stdout)
     tampered["brief"] = "Tampered"
     assert process("verify", json.dumps(tampered)).returncode == 13
+
+
+@pytest.mark.parametrize(("second", "conflicts"), [
+    ("I want visitors to buy without an account.", True),
+    ("I want members to buy without an account.", False),
+])
+def test_checkout_policy_conflict_uses_full_verified_source(monkeypatch, offline_provider, second, conflicts):
+    first = "Visitors must register before buying"
+    independent = "Staff must export daily reports."
+    text = f"{first}, but {second} {independent}"
+
+    async def complete(*, source_data, **kwargs):
+        source = json.loads(source_data)["sources"][0]
+        return json.dumps({"candidates": [
+            {"category": "functional_features", "basis": "explicit", "statement": quote, "ambiguity": None,
+             "potential_conflict": "Checkout policies may conflict." if quote != independent else None,
+             "evidence": [{"source_id": source["source_id"], "quote": quote}]}
+            for quote in (first, "buy without an account", independent)
+        ]})
+
+    monkeypatch.setattr(offline_provider, "complete", complete)
+    result = analyze(text)
+    options = [question for question in result.questions if question.conflict_evidence]
+    assert bool(options) == conflicts
+    assert any(row.requirement == independent and row.status == "confirmed" for row in result.requirements)
+    assert any("conflicting details" in warning for warning in result.warnings) != conflicts
+    if conflicts:
+        question, = options
+        assert {span.quote for span in question.conflict_evidence} == {first, second}
+        assert all(text[span.start:span.end] == span.quote for span in question.conflict_evidence)
+        assert all(span.quote in question.text for span in question.conflict_evidence)
+        policy, = [row for row in result.requirements if row.id == question.requirement_id]
+        assert policy.status == "unclear"
+
+
+@pytest.mark.parametrize(("text", "quote", "status"), [
+    ("Build a website. The website should look modern, load quickly and work on mobile phones.", "work on mobile phones", "confirmed"),
+    ("Build a website. The website should look modern and work on tablets if approved.", "work on tablets", "unclear"),
+    ("Build a website. The website should look modern and not work on mobile phones.", "work on mobile phones", "unclear"),
+])
+def test_exact_capability_does_not_inherit_sibling_vagueness(monkeypatch, offline_provider, text, quote, status):
+    async def complete(*, source_data, **kwargs):
+        source = json.loads(source_data)["sources"][0]
+        return json.dumps({"candidates": [{
+            "category": "design_ux", "basis": "explicit", "statement": quote,
+            "ambiguity": None, "potential_conflict": None,
+            "evidence": [{"source_id": source["source_id"], "quote": quote}],
+        }]})
+
+    monkeypatch.setattr(offline_provider, "complete", complete)
+    result = analyze(text)
+    rows = [row for row in result.requirements if any(span.quote == quote for span in row.evidence)]
+    if status == "confirmed":
+        row, = rows
+        assert row.status == status
+    else:
+        assert all(row.status == status for row in rows)
+    assert all(text[span.start:span.end] == span.quote for row in rows for span in row.evidence)

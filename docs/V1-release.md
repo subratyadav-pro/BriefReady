@@ -61,6 +61,21 @@ The follow-up release preparation adds a static offline hosting build that hides
 
 ## Security and release limitations
 
+### Manual bookstore retest on the fix branch
+
+The initial Free-tier retest at `3b651647efd7f3118bccdf11b5be418701d1b965` returned HTTP 200 in 4.441 seconds and warned that conflicting details could not be verified. It confirmed seven capabilities, left mobile support unclear, and omitted the checkout disagreement. The conflict reconciler required a recognized action and opposite wording in the same scope. It could not connect the two registration fragments. The ambiguity check also applied the wording of adjacent design and performance decisions to mobile compatibility.
+
+The release correction matches grounded access policies by actor, action, and conditions, and uses both full source instructions in the clarification question. It isolates an exact, independently stated capability from vague neighboring details when the passage has no shared qualifier. Unverifiable conflict output still triggers a warning, and fabricated evidence fails validation.
+
+| Verification | Result |
+| --- | --- |
+| Original bookstore capture replay | HTTP 200, eight confirmed capabilities, one unresolved checkout policy with both alternatives, 21/21 exact returned spans, one evidenced deliverable |
+| Locked policy comparisons | 3/3 development, 5/5 held-out |
+| Offline QA | 356 passed, zero failures or skips, both production build modes passed |
+| Fresh bookstore live acceptance | One Free-tier request with repairs and retries disabled, HTTP 200 in 3.393 s, eight confirmed capabilities, checkout policy correctly unclear, 22/22 exact returned spans, zero unsupported confirmations |
+
+The bookstore retest covers analysis on one synthetic request. Earlier refinement results above cover separate cases. The original standalone conflict evaluator has a historical fixture that expects HTTP 502 for an ungrounded interpretation alongside a valid decision. Both the prior baseline and the release correction return a warned partial HTTP 200 for that fixture. Wrong-source and fabricated quotes still return errors.
+
 - Production requires exact HTTPS CORS origins and a persistent signing secret. Hosted frontend builds use an explicit HTTPS API origin. Secrets stay on the server and QA checks credentials, safe rendering, invalid bodies, fabricated evidence, duplicate requests and tampered snapshots.
 - The engine treats client messages and provider candidates as untrusted data. Unverified output can fail the request, and exact quotes do not guarantee a correct interpretation. Some ambiguous multi-clause requests still need manual review.
 - BriefReady keeps working requests in browser memory and does not persist a database or log request bodies. The provider's retention, data-use and regional terms still apply. Keep confidential texts out of the demonstration.

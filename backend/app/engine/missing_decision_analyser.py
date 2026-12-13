@@ -13,6 +13,7 @@ from ..schemas.analysis import Clarification, Requirement, RequirementStatus, So
 from ..schemas.extraction import CandidateBasis, CandidateQuote, RequirementCandidate
 from .ambiguity_detector import ANSWER_RECONCILIATION_REASON, NEGATION, TENTATIVE, deadline_values
 from .decision_grounding import atomic_candidates, implementation_only_warning, independently_routed_action
+from .conflict_reconciliation import instruction
 from .evidence_validator import decision_passages, enclosing_clause, index_sources, validate_evidence
 from .functional_groups import CORE_ID, group_core_decisions, is_core_id
 from .requirement_classifier import (
@@ -42,6 +43,7 @@ SPECIFIC_FIRST = {
 class DecisionAnalysis:
     requirements: tuple[Requirement, ...]
     categories: tuple[CategoryRule, ...]
+    incomplete: bool = False
 
     @property
     def blocker_ids(self) -> tuple[str, ...]:
@@ -195,6 +197,8 @@ def analyse_missing_decisions(
         clauses = [(span, enclosing_clause(source_index[span.source_id], span).strip()) for span in evidence]
         cited = [text for _, text in clauses]
         action = independently_routed_action(candidate.statement, cited)
+        if candidate.category == Category.FUNCTIONAL_FEATURES and (policy := instruction(candidate.statement)) and policy.scope[2] == "access_policy":
+            action = "core_functionality"
         facet = requirement_facet(candidate.statement)
         if facet and any(candidate.statement.strip() == text and requirement_facet(text) == facet for text in cited):
             candidate = candidate.model_copy(update={"category": Category.CONSTRAINTS_INTEGRATIONS})
