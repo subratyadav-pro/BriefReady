@@ -256,3 +256,23 @@ test('copy and download use the actual output text', async () => {
   assert.equal(link.download, 'brief.md');
   assert.deepEqual(calls, ['Editable brief', 'clicked', 'removed']);
 });
+
+test('demo code is sent only as an authorization header on protected requests', async () => {
+  const seen = [];
+  const client = createBriefReadyClient('https://api.example', async (url, options) => {
+    seen.push(options);
+    if (url.endsWith('/health')) return Response.json({ status: 'ok' });
+    return Response.json({ error: { code: 'access_code_required', message: 'private details' } }, { status: 401 });
+  });
+  await client.checkBackendHealth();
+  await assert.rejects(client.analyze('A project', 'test-demo-code'), {
+    code: 'access_code_required',
+    message: /valid demo access code/,
+  });
+  await assert.rejects(client.refine(signed, {}, 'test-demo-code'), { code: 'access_code_required' });
+  assert.equal(seen[0].headers, undefined);
+  for (const call of seen.slice(1)) {
+    assert.equal(call.headers.Authorization, 'Bearer test-demo-code');
+    assert.ok(!call.body.includes('test-demo-code'));
+  }
+});

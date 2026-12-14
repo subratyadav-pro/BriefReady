@@ -1,4 +1,7 @@
 import logging
+from hashlib import sha256
+from hmac import compare_digest
+import re
 from typing import Annotated
 from uuid import uuid4
 
@@ -20,6 +23,7 @@ from ..services.llm_provider import (
 from ..services.refinement_service import refine_analysis
 from ..services.snapshot_integrity import SnapshotIntegrityError, SnapshotSigner
 from .errors import ANALYSIS_ERRORS, error_response
+from .persistent_quota import PersistentQuota, QuotaUnavailable
 from .request_limits import BudgetedProvider, RequestLimits, RequestThrottled
 
 logger = logging.getLogger(__name__)
@@ -67,6 +71,9 @@ class LimitedBodyRoute(APIRoute):
                 return error_response(400)
             except RequestThrottled as exc:
                 return error_response(429, {"Retry-After": str(exc.retry_after)}, detail=(exc.code, str(exc)))
+            except QuotaUnavailable:
+                logger.warning("Production quota storage unavailable request_id=%s", request.state.request_id)
+                return error_response(503, {"X-Request-ID": request.state.request_id})
             except ProviderError as exc:
                 status, detail = PROVIDER_FAILURES.get(type(exc), (502, None))
                 logger.warning(
@@ -103,8 +110,26 @@ def get_request_limits() -> RequestLimits:
     return request_limits
 
 
-def client_host(request: Request) -> str:
-    return request.client.host if request.client else "unknown"
+def access_client(request: Request, settings: Annotated[Settings, Depends(get_settings)]) -> str:
+    if settings.briefready_env != "production":
+        return request.client.host if request.client else "unknown"
+    scheme, _, code = request.headers.get("Authorization", "").partition(" ")
+    if scheme.casefold() == "bearer" and re.fullmatch(r"[A-Za-z0-9_-]{32,128}", code):
+        digest = sha256(code.encode("ascii")).hexdigest()
+        if sum(compare_digest(digest, allowed) for allowed in settings.access_digests):
+            return digest
+    raise HTTPException(401, headers={"WWW-Authenticate": "Bearer"})
+
+
+async def admit_client(
+    client_id: Annotated[str, Depends(access_client)], settings: Annotated[Settings, Depends(get_settings)],
+) -> PersistentQuota | None:
+    if settings.briefready_env == "production":
+        quota = PersistentQuota(settings)
+        if wait := await quota.client_wait(client_id):
+            raise RequestThrottled("local_rate_limited", "This demo code reached its request limit.", wait)
+        return quota
+    return None
 
 
 def record_response_quality(request: Request, analysis: Analysis) -> None:
@@ -129,12 +154,14 @@ async def analyze(
     settings: Annotated[Settings, Depends(get_settings)],
     provider: Annotated[LLMProvider | None, Depends(get_provider)],
     limits: Annotated[RequestLimits, Depends(get_request_limits)],
+    client_id: Annotated[str, Depends(access_client)],
+    quota: Annotated[PersistentQuota | None, Depends(admit_client)],
 ) -> Analysis:
-    with limits.request(client_host(http_request), "analyze", request.model_dump_json(), settings):
+    with limits.request(client_id, "analyze", request.model_dump_json(), settings):
         history = ClarificationHistory((prepare_original(request.request_text),))
         trace_logger.info("Analysis started request_id=%s source_id=%s characters=%d", http_request.state.request_id,
                     history.sources[0].source_id, len(request.request_text))
-        budgeted = BudgetedProvider(settings, limits, provider)
+        budgeted = BudgetedProvider(settings, limits, provider, quota)
         analysis = await build_analysis(history, settings=settings, provider=budgeted)
         record_response_quality(http_request, analysis)
         return SnapshotSigner(settings).sign(analysis)
@@ -147,11 +174,13 @@ async def refine(
     settings: Annotated[Settings, Depends(get_settings)],
     provider: Annotated[LLMProvider | None, Depends(get_provider)],
     limits: Annotated[RequestLimits, Depends(get_request_limits)],
+    client_id: Annotated[str, Depends(access_client)],
+    quota: Annotated[PersistentQuota | None, Depends(admit_client)],
 ) -> Analysis:
-    with limits.request(client_host(http_request), "refine", request.model_dump_json(), settings):
+    with limits.request(client_id, "refine", request.model_dump_json(), settings):
         signer = SnapshotSigner(settings)
         signer.verify(request.previous)
-        budgeted = BudgetedProvider(settings, limits, provider)
+        budgeted = BudgetedProvider(settings, limits, provider, quota)
         analysis = signer.sign(await refine_analysis(request, settings=settings, provider=budgeted))
         record_response_quality(http_request, analysis)
         return analysis

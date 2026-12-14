@@ -18,6 +18,7 @@ class ErrorResponse(BaseModel):
 
 ERRORS = {
     400: ("invalid_snapshot", "Use an unchanged analysis snapshot returned by this server."),
+    401: ("access_code_required", "Enter a valid demo access code."),
     413: ("body_too_large", "The JSON request body must be at most 128 KiB."),
     422: (
         "validation_error",
@@ -29,6 +30,7 @@ ERRORS = {
     429: ("rate_limited", "Too many requests. Try again later."),
     500: ("internal_error", "An unexpected error occurred."),
     502: ("provider_unavailable", "The analysis provider did not return a usable response."),
+    503: ("quota_unavailable", "Live analysis is temporarily unavailable. Try again later."),
     504: ("provider_timeout", "The analysis provider timed out."),
 }
 

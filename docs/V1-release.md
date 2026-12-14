@@ -94,9 +94,9 @@ The complete-output evaluator checks every returned decision, evidence set, ques
 - Production requires exact HTTPS CORS origins and a persistent signing secret. Hosted frontend builds use an explicit HTTPS API origin. Secrets stay on the server and QA checks credentials, safe rendering, invalid bodies, fabricated evidence, duplicate requests and tampered snapshots.
 - The engine treats client messages and provider candidates as untrusted data. Unverified output can fail the request, and exact quotes do not guarantee a correct interpretation. Some ambiguous multi-clause requests still need manual review.
 - BriefReady keeps working requests in browser memory and does not persist a database or log request bodies. The provider's retention, data-use and regional terms still apply. Keep confidential texts out of the demonstration.
-- Local single-worker quota and duplicate counters reset on restart and do not protect paid or shared usage elsewhere. The hosted API has no account authentication. Provide only controlled access and use low provider limits. Public production requires a separate access and quota-control decision, a hosted security pass, and further evaluation of live quality.
+- Production requires server-validated demo codes. Redis retains per-code and shared provider quotas across backend restarts. Duplicate-in-flight checks are process-local. Use separate codes per visitor, keep limits low and verify hosted controls before a live demonstration.
 
-**Release posture.** The labeled offline example is suitable for a local hackathon presentation. Hosting can start with the offline build once the account owner signs in and connects the repository. A live hosted demonstration requires verified backend access controls, hosted acceptance and separate quota authorization. Public production remains open.
+**Release posture.** The labeled offline example is suitable for a local hackathon presentation. The hosted offline and connected modes require the account owner to connect the repository. The connected mode also requires Redis, a hosted security pass and separate quota authorization. Public production remains open.
 
 ## Roadmap after V1
 

@@ -1,6 +1,6 @@
 # BriefReady V1 user guide and hackathon demo
 
-BriefReady helps a client and a developer discover what they already agree on before they commit to building. Start with the offline example for a reliable demo. Use live analysis only when the API is healthy and approved provider quota is available.
+BriefReady helps a client and a developer discover what they already agree on before they commit to building. Start with the offline example for a reliable demo. For a connected hosted demo, enter the access code supplied privately by the organizer. Use live analysis only when the API is healthy and approved provider quota is available. The offline example needs no code. Codes stay in the current browser tab and must be re-entered after refresh.
 
 ## Four stages
 
