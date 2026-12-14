@@ -1,4 +1,5 @@
 import asyncio
+import json
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -23,7 +24,7 @@ class ControlledProvider:
             await self.release.wait()
         if self.upstream_error is not None:
             raise self.upstream_error
-        return self.output
+        return self.output(**kwargs) if callable(self.output) else self.output
 
 
 @pytest.fixture
@@ -77,6 +78,16 @@ def test_per_client_limit_covers_both_endpoints_and_ignores_spoofed_headers(cont
 def test_provider_budget_counts_repairs_and_keeps_local_refinement_available(controls):
     clock, settings, provider = controls
     settings.rate_limit_provider_per_day = 2
+
+    def grounded_output(*, source_data, **kwargs):
+        source, = json.loads(source_data)["sources"]
+        return json.dumps({"candidates": [{
+            "category": "deliverables", "statement": source["text"], "basis": "explicit",
+            "ambiguity": None, "potential_conflict": None,
+            "evidence": [{"source_id": source["source_id"], "quote": source["text"]}],
+        }]})
+
+    provider.output = grounded_output
 
     async def scenario():
         async with client() as http, client("203.0.113.11") as other:

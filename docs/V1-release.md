@@ -59,8 +59,6 @@ The conflict stayed unclear with two original choices. The independent upload st
 
 The follow-up release preparation adds a static offline hosting build that hides live entry and rejects an API URL. The core intelligence engine used in the live acceptance is unchanged. Hosting authentication was unavailable for this verification, so there are no verified hosted URLs.
 
-## Security and release limitations
-
 ### Manual bookstore retest on the fix branch
 
 The initial Free-tier retest at `3b651647efd7f3118bccdf11b5be418701d1b965` returned HTTP 200 in 4.441 seconds and warned that conflicting details could not be verified. It confirmed seven capabilities, left mobile support unclear, and omitted the checkout disagreement. The conflict reconciler required a recognized action and opposite wording in the same scope. It could not connect the two registration fragments. The ambiguity check also applied the wording of adjacent design and performance decisions to mobile compatibility.
@@ -75,6 +73,23 @@ The release correction matches grounded access policies by actor, action, and co
 | Fresh bookstore live acceptance | One Free-tier request with repairs and retries disabled, HTTP 200 in 3.393 s, eight confirmed capabilities, checkout policy correctly unclear, 22/22 exact returned spans, zero unsupported confirmations |
 
 The bookstore retest covers analysis on one synthetic request. Earlier refinement results above cover separate cases. The original standalone conflict evaluator has a historical fixture that expects HTTP 502 for an ungrounded interpretation alongside a valid decision. Both the prior baseline and the release correction return a warned partial HTTP 200 for that fixture. Wrong-source and fabricated quotes still return errors.
+
+## RC4 acceptance and feature freeze
+
+RC4 retains indexed extraction for detailed requests and distinguishes project commitments from data fields inside the software. It compares deadlines, budgets, and provider choices within the same scoped decision. The V1 feature scope is frozen.
+
+The final live test used one Gemini 3.5 Flash-Lite Free Tier request on an independently labeled 616-character equipment-loan specification. Repairs and retries were disabled. Gemini finished with `STOP` after 1,212 input and 1,264 output tokens. BriefReady returned HTTP 200 in 4.479 seconds. The response contained ten confirmed decisions, one missing decision, no unclear or unsupported decisions, and 10/10 exact evidence spans. The signed snapshot verified. Project ownership had no attached evidence and generated the only question. Readiness was 89% and decision progress was 91%.
+
+| Offline replay | Result |
+| --- | --- |
+| Complete bookstore | 128/128 labeled source units, 87/87 exact spans, 100% readiness and decision progress, no questions |
+| Dense exports | All 61 exports confirmed with 61/61 exact spans. Project ownership was one of six missing decisions and carried no evidence. |
+| Greenhouse | All seven labeled decisions correct, 7/7 exact spans, two genuinely missing decisions |
+| Offline QA | 436 passed, zero failures or skips. Both production build modes passed. |
+
+The complete-output evaluator checks every returned decision, evidence set, question, blocker, readiness value, and completion status. The latest live case and the captured-response replays cover specific scenarios. They do not establish accuracy across all project requests.
+
+## Security and release limitations
 
 - Production requires exact HTTPS CORS origins and a persistent signing secret. Hosted frontend builds use an explicit HTTPS API origin. Secrets stay on the server and QA checks credentials, safe rendering, invalid bodies, fabricated evidence, duplicate requests and tampered snapshots.
 - The engine treats client messages and provider candidates as untrusted data. Unverified output can fail the request, and exact quotes do not guarantee a correct interpretation. Some ambiguous multi-clause requests still need manual review.

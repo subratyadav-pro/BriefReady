@@ -2,10 +2,15 @@ import { categoryLabel, decisionProgress } from '../types/analysis.js';
 import { categoryExplanation, detailTitle } from '../types/clientCopy.js';
 import { EmptyState, StatusBadge } from './WorkspaceUI.jsx';
 
-export default function ReadinessPanel({ readiness, requirements = [], previousScore, onBlocker }) {
+export default function ReadinessPanel({ readiness, requirements = [], previousScore, onBlocker, limited = false }) {
   if (!readiness) return <aside className="panel readiness-panel" aria-labelledby="readiness-title">
     <div className="panel-heading"><div><h2 id="readiness-title">How much is clear?</h2><p>See what’s clear and what needs an answer.</p></div><span className="panel-symbol" aria-hidden="true">◴</span></div>
     <EmptyState title="Your progress will appear here">Check your request or try the example.</EmptyState>
+  </aside>;
+
+  if (limited) return <aside className="panel readiness-panel" aria-labelledby="readiness-title">
+    <h2 id="readiness-title">Progress unavailable</h2>
+    <p>We could only check part of your request. You can review the details we found, but there is too little information to score your progress reliably.</p>
   </aside>;
 
   const { score, resolved_categories, total_applicable_categories, categories, blocker_ids } = readiness;

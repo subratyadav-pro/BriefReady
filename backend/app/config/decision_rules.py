@@ -32,7 +32,7 @@ DECISIONS = {
     "scope": rule(
         "Scope boundaries", "What is in scope for the first release, and what should be excluded?",
         "Which scope boundaries should apply to the first release?",
-        r"\b(?:in scope|out of scope|scope|first release|phase one|MVP|exclude|only include)\b",
+        r"\b(?:in scope|out of scope|scope|project includes|first release|phase one|MVP|exclude|only include)\b",
         critical=True,
     ),
     "deliverables": rule(
@@ -44,7 +44,7 @@ DECISIONS = {
     "required_pages": rule(
         "Required pages", "Which pages should the website include?",
         "Which page list should the website use?",
-        r"\b(?:page list|site map|sitemap|pages|home page|contact page|about page)\b",
+        r"\b(?:page list|site map|sitemap|pages|home page|contact page|about page|navigation bar containing)\b",
     ),
     "core_functionality": rule(
         "Core functionality", "What must users be able to do in the first release?",
@@ -100,7 +100,7 @@ DECISIONS = {
     "content_owner": rule(
         "Content ownership", "Who will supply the text, images, and other content needed for launch?",
         "Who should supply and approve the launch content?",
-        rf"\b(?:content owner|(?:supply|provide|write|approve)\s+{CONTENT_MATERIAL}|"
+        rf"\b(?:content owner|(?:supply|provide|providing|write|approve)\s+{CONTENT_MATERIAL}|"
         rf"{CONTENT_MATERIAL}\s+(?:(?:will|must) be )?(?:provided|supplied|written) by\b)",
     ),
     "acceptance_criteria": rule(

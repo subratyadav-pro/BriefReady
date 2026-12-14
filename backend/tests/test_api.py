@@ -159,12 +159,98 @@ def test_openapi_documents_success_and_error_contracts():
 
 
 def test_body_limit_accepts_exactly_128_kib():
-    body = b'{"request_text":"Build a site."}'
+    body = b'{"request_text":"Build a portfolio website."}'
     response = asyncio.run(request_api(
         "POST", "/api/analyze", content=body.ljust(128 * 1024),
         headers={"Content-Type": "application/json"},
     ))
     assert response.status_code == 200
+
+
+@pytest.mark.parametrize("basis", [None, "inferred", "explicit"])
+def test_no_usable_extraction_never_produces_a_signed_assessment(monkeypatch, offline_provider, basis):
+    text = "Weather around the harbor is usually mild."
+
+    async def complete(*, source_data, **kwargs):
+        source, = json.loads(source_data)["sources"]
+        return json.dumps({"candidates": [] if basis is None else [{
+            "category": "functional_features", "statement": "Users must download forecasts.", "basis": basis,
+            "ambiguity": None, "potential_conflict": None,
+            "evidence": [{"source_id": source["source_id"], "quote": text}],
+        }]})
+
+    monkeypatch.setattr(offline_provider, "complete", complete)
+    response = asyncio.run(request_api("POST", "/api/analyze", json={"request_text": text}))
+    assert response.status_code == 502
+    assert response.json()["error"]["code"] == "analysis_unusable"
+    assert response.headers["X-Request-ID"]
+    assert response.headers["X-Analysis-Quality"] == "failed"
+    assert "readiness" not in response.json()
+    assert text not in response.text
+
+
+def test_grounded_vague_request_has_a_valid_zero_score(monkeypatch, offline_provider):
+    text = "Deliver ASAP."
+
+    async def complete(*, source_data, **kwargs):
+        source, = json.loads(source_data)["sources"]
+        return json.dumps({"candidates": [{
+            "category": "timeline", "statement": text, "basis": "explicit", "ambiguity": "No date supplied.",
+            "potential_conflict": None, "evidence": [{"source_id": source["source_id"], "quote": text}],
+        }]})
+
+    monkeypatch.setattr(offline_provider, "complete", complete)
+    result = analyze(text)
+    assert result.readiness.score == 0
+    assert len(result.warnings) == 1
+    assert any(item.status == "unclear" and item.evidence[0].quote == text for item in result.requirements)
+
+
+def test_empty_extraction_can_only_return_evidence_backed_partial_analysis(monkeypatch, offline_provider):
+    async def complete(**kwargs):
+        return '{"candidates":[]}'
+
+    monkeypatch.setattr(offline_provider, "complete", complete)
+    result = analyze("Build a portfolio website. Deliver by 2027-03-30.")
+    assert any(item.status == "confirmed" and item.evidence for item in result.requirements)
+    assert any("only part" in warning for warning in result.warnings)
+    assert all(item.evidence for item in result.requirements)
+
+
+@pytest.mark.parametrize("finish", ["STOP", "MAX_TOKENS"])
+def test_long_gemini_input_uses_one_compact_request_and_never_accepts_truncation(monkeypatch, finish):
+    deadline = "Deliver by 2027-05-14."
+    text = "Reference: " + "🚲" * (10_000 - len(deadline) - len("Reference: \n")) + "\n" + deadline
+    settings = Settings(_env_file=None, llm_provider="gemini", gemini_api_key="synthetic-test-key", llm_max_attempts=1)
+    calls = []
+
+    def upstream(request):
+        wire = json.loads(request.content)
+        calls.append(wire)
+        source, = json.loads(wire["contents"][0]["parts"][0]["text"])["sources"]
+        assert source["text"] == text and len(source["text"]) == 10_000
+        spec = wire["generationConfig"]["responseJsonSchema"]["$defs"]["RequirementCandidate"]
+        assert "statement" not in spec["properties"] and "statement" not in spec["required"]
+        body = {"candidates": [{"category": "timeline", "basis": "explicit", "ambiguity": None,
+                                "ambiguity_scope": None, "potential_conflict": None,
+                                "evidence": [{"source_id": source["source_id"], "quote": deadline}]}]}
+        return Response(200, json={"candidates": [{"finishReason": finish,
+                                                  "content": {"parts": [{"text": json.dumps(body)}]}}]})
+
+    provider = GeminiProvider(settings, transport=MockTransport(upstream))
+    monkeypatch.setitem(app.dependency_overrides, get_settings, lambda: settings)
+    monkeypatch.setitem(app.dependency_overrides, get_provider, lambda: provider)
+    response = asyncio.run(request_api("POST", "/api/analyze", json={"request_text": text}))
+    assert len(calls) == 1
+    if finish == "MAX_TOKENS":
+        assert response.status_code == 502
+        assert response.headers["X-Analysis-Quality"] == "failed"
+        assert "readiness" not in response.json()
+    else:
+        result = snapshot(response)
+        assert response.headers["X-Analysis-Quality"] == "completed"
+        span, = next(row.evidence for row in result.requirements if row.id == "decision:delivery_deadline")
+        assert span.start == 10_000 - len(deadline) and text[span.start:span.end] == deadline
 
 
 def test_malformed_json_has_normalized_error():
@@ -529,7 +615,7 @@ def test_unrelated_answer_does_not_restore_a_stale_deadline():
 
 
 def test_explicit_payment_provider_correction_preserves_earlier_sources():
-    first = analyze("Build an online store.")
+    first = analyze("Build an online store. Deliver ASAP.")
     provider = "decision:payment_provider"
     second = snapshot(refine(first, answers=[
         {"requirement_id": provider, "answer": "Use Stripe."},

@@ -11,6 +11,7 @@ const messages = {
   duplicate_submission: 'That same request is already being checked. Give it a moment to finish.',
   provider_unavailable: 'We can’t check this right now. Your work is still here. Try again in a moment.',
   provider_invalid_output: 'We couldn’t check the result against what you sent. Please try again.',
+  analysis_unusable: 'We couldn’t verify enough of this request to make a plan. Your text is still here. Try checking it again.',
   provider_payload_too_large: 'There’s too much text to check at once. Try shortening your request or answer.',
   provider_request_rejected: 'We couldn’t check this request. If trying again doesn’t help, contact the person who set up BriefReady.',
   provider_refused: 'We couldn’t use that text. Try describing the project in a different way.',

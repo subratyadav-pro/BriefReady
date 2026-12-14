@@ -1,10 +1,16 @@
+import json
+import logging
 import re
 from typing import Protocol
 
 import httpx
+from pydantic import ValidationError
 
 from ..config.settings import Settings
+from .indexed_extraction import INDEXED_INSTRUCTIONS, IndexedInput, IndexedOutput
 
+logger = logging.getLogger("uvicorn.error.briefready.provider")
+GEMINI_OUTPUT_TOKENS = 4096
 
 class ProviderError(Exception):
     """Provider failure with a message safe to surface without response data."""
@@ -167,6 +173,31 @@ def gemini_schema(schema: dict) -> dict:
     return result
 
 
+def _compact_gemini_extraction(schema: dict) -> dict:
+    """Use the first verbatim citation as the statement on the Gemini wire."""
+    schema = gemini_schema(schema)
+    candidate = schema.get("$defs", {}).get("RequirementCandidate")
+    if candidate is not None:
+        candidate["properties"].pop("statement", None)
+        candidate["required"] = [key for key in candidate["required"] if key != "statement"]
+    return schema
+
+
+def _restore_gemini_statements(raw: str) -> str:
+    try:
+        body = json.loads(raw)
+        candidates = body["candidates"]
+        if not isinstance(candidates, list):
+            return raw
+        for candidate in candidates:
+            if candidate.get("basis") == "explicit" and "statement" not in candidate:
+                candidate["statement"] = candidate["evidence"][0]["quote"]
+    except (ValueError, KeyError, TypeError, AttributeError, IndexError):
+        # Leave malformed payloads for the strict, provider-independent validator.
+        return raw
+    return json.dumps(body, ensure_ascii=False, separators=(",", ":"))
+
+
 class GeminiProvider:
     endpoint = "https://generativelanguage.googleapis.com/v1beta/models"
     refusal_reasons = {"SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII",
@@ -188,13 +219,26 @@ class GeminiProvider:
     async def complete(
         self, *, instructions: str, source_data: str, schema: dict, timeout_seconds: float
     ) -> str:
+        compact = "RequirementCandidate" in schema.get("$defs", {})
+        indexed = IndexedInput.prepare(source_data) if compact else None
+        response_schema = _compact_gemini_extraction(schema)
+        if indexed:
+            instructions = INDEXED_INSTRUCTIONS
+            source_data = indexed.data
+            response_schema = gemini_schema(IndexedOutput.model_json_schema())
+        elif compact:
+            instructions += (
+                "\nFor this schema, omit the statement property. Return only explicitly stated decisions. "
+                "Put the candidate's exact standalone statement in its first evidence quote. "
+                "For a contradiction, add the opposing source quote as additional evidence."
+            )
         payload = {
             "systemInstruction": {"parts": [{"text": instructions}]},
             "contents": [{"role": "user", "parts": [{"text": source_data}]}],
             "generationConfig": {
                 "responseMimeType": "application/json",
-                "responseJsonSchema": gemini_schema(schema),
-                "maxOutputTokens": 4096,
+                "responseJsonSchema": response_schema,
+                "maxOutputTokens": GEMINI_OUTPUT_TOKENS,
             },
         }
         response = await post_completion(
@@ -202,7 +246,17 @@ class GeminiProvider:
             {"x-goog-api-key": self._key.get_secret_value()}, payload,
             timeout_seconds=timeout_seconds, transport=self._transport, trust_env=False,
         )
-        return self._completion_text(response)
+        try:
+            raw = self._completion_text(response)
+            if indexed:
+                return indexed.expand(raw)
+        except InvalidProviderOutput as exc:
+            if not indexed or exc.stage == "output_limit":
+                raise
+            raise InvalidProviderOutput("Invalid indexed completion.", stage="references") from None
+        except (ValidationError, ValueError, KeyError):
+            raise InvalidProviderOutput("Invalid indexed references.", stage="references") from None
+        return _restore_gemini_statements(raw) if compact else raw
 
     @classmethod
     def _completion_text(cls, response: httpx.Response) -> str:
@@ -212,6 +266,15 @@ class GeminiProvider:
                 raise ProviderRefused("Gemini declined the extraction request.")
             candidate, = body["candidates"]
             reason = candidate["finishReason"]
+            usage = body.get("usageMetadata")
+            if not isinstance(usage, dict):
+                usage = {}
+            counts = tuple(usage.get(key) for key in (
+                "promptTokenCount", "candidatesTokenCount", "thoughtsTokenCount",
+            ))
+            outcome = reason if reason in ("STOP", "MAX_TOKENS") else "other"
+            logger.info("Gemini completion finish=%s budget=%d prompt=%s output=%s thinking=%s", outcome,
+                        GEMINI_OUTPUT_TOKENS, *(count if type(count) is int else None for count in counts))
             if reason in cls.refusal_reasons:
                 raise ProviderRefused("Gemini declined the extraction request.")
             if reason == "MAX_TOKENS":

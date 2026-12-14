@@ -3,7 +3,9 @@
 from collections import defaultdict
 
 from ..config.decision_rules import DECISIONS
+from ..config.categories import Category
 from ..schemas.analysis import CategoryReadiness, Readiness, Requirement, RequirementStatus, readiness_percentage
+from .ambiguity_detector import CONTRADICTION_REASON
 from .functional_groups import CORE_CHILD_PREFIX, CORE_ID
 from .missing_decision_analyser import SLOT_PREFIX, DecisionAnalysis
 
@@ -13,7 +15,8 @@ def calculate_readiness(decisions: DecisionAnalysis) -> Readiness:
     for requirement in decisions.requirements:
         by_id[requirement.id].append(requirement)
     isolated_core = [item for item in decisions.requirements if item.id.startswith(CORE_CHILD_PREFIX)]
-    constraint_details = [item for item in decisions.requirements if item.facet]
+    constraint_details = [item for item in decisions.requirements if item.facet or
+                          item.id.startswith("extracted:constraints_integrations:provider-")]
 
     rows = []
     for rule in decisions.categories:
@@ -39,6 +42,10 @@ def calculate_readiness(decisions: DecisionAnalysis) -> Readiness:
                 title = DECISIONS[key].title if key in DECISIONS else key
                 pending.append(title)
 
+        if rule.applicable and rule.category in (Category.TIMELINE, Category.BUDGET):
+            pending.extend(item.requirement for item in decisions.requirements
+                           if item.category == rule.category and item.id.startswith("extracted:")
+                           and item.status == RequirementStatus.UNCLEAR and CONTRADICTION_REASON in item.reason)
         applicable = rule.applicable
         resolved = applicable and not pending
         reason = rule.reason

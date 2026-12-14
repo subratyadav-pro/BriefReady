@@ -25,7 +25,7 @@ from ..schemas.analysis import (
 )
 from ..schemas.extraction import CandidateBasis, CandidateQuote, RequirementCandidate
 from ..schemas.requests import RefineRequest, RequirementEdit
-from .analysis_service import INCOMPLETE_WARNING, assemble_analysis, build_decisions
+from .analysis_service import COVERAGE_WARNING, INCOMPLETE_WARNING, assemble_analysis, build_decisions
 from .llm_provider import LLMProvider
 
 OPEN_INTEGRATION = re.compile(rf"(?:the\s+)?(?P<topic>{IMPLEMENTATION_SUBJECT})\s+{OPEN_CHOICE}[.!]?", re.I)
@@ -386,6 +386,7 @@ async def refine_analysis(
 ) -> Analysis:
     previous = request.previous
     incomplete = INCOMPLETE_WARNING in previous.warnings
+    coverage_limited = COVERAGE_WARNING in previous.warnings
     history = ClarificationHistory(tuple(previous.sources), tuple(previous.clarifications))
     if request.answers:
         history = history.record(request.answers, requirements=previous.requirements, questions=previous.questions)
@@ -396,6 +397,7 @@ async def refine_analysis(
             )
         else:
             recomputed = await build_decisions(history, settings=settings, provider=provider)
+            coverage_limited = coverage_limited or recomputed.coverage_limited
         requirements = _reconcile(
             previous.requirements, recomputed.requirements, history, new_answers,
         )
@@ -408,7 +410,7 @@ async def refine_analysis(
     edits = {edit.requirement_id: edit for edit in request.edits}
     decisions = DecisionAnalysis(tuple(
         _apply_edit(item, edits[item.id], history) if item.id in edits else item for item in requirements
-    ), categories, incomplete=incomplete)
+    ), categories, incomplete=incomplete, coverage_limited=coverage_limited)
     return assemble_analysis(
         history, decisions, analysis_id=previous.analysis_id, revision=previous.revision + 1,
     )

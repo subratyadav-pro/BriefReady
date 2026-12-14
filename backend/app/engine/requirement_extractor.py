@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from .conflict_reconciliation import UNVERIFIED_CONFLICT_WARNING, reconcile_conf
 from .evidence_validator import EvidenceValidationError, index_sources, validate_evidence
 
 PROMPT_FILE = Path(__file__).resolve().parents[1] / "prompts" / "extraction.txt"
+logger = logging.getLogger("uvicorn.error.briefready.extraction")
 REPAIR_INSTRUCTION = (
     "\nThe previous response was invalid. Extract again from the original source records. "
     "Use the exact schema, include only quotations copied verbatim from their declared source, "
@@ -67,8 +69,8 @@ async def extract_requirements(
                     if loop.time() >= deadline:
                         raise ProviderTimeout("The extraction deadline expired.")
                     return result
-                except InvalidProviderOutput:
-                    if attempt + 1 == settings.llm_max_attempts:
+                except InvalidProviderOutput as exc:
+                    if exc.stage in {"output_limit", "references"} or attempt + 1 == settings.llm_max_attempts:
                         raise
     except TimeoutError:
         raise ProviderTimeout("The extraction deadline expired.") from None
@@ -83,20 +85,31 @@ def parse_candidates(
     except ValidationError:
         raise InvalidProviderOutput("The extraction response did not match its schema.", stage="schema") from None
 
+    if offsets := getattr(raw, "spans", None):
+        for candidate, spans in zip(result.candidates, offsets, strict=True):
+            for quote, span in zip(candidate.evidence, spans, strict=True):
+                quote._span = span
+
     source_index = index_sources(sources) if sources else {
         identifier: Source(source_id=identifier, kind=SourceKind.ORIGINAL, text=text)
         for identifier, text in source_texts.items()
     }
+    source_id = next(iter(source_index), None)
+    logger.info("Extraction parsed source_id=%s candidates=%d", source_id, len(result.candidates))
     try:
         verified = [validate_evidence(candidate.evidence, source_index) for candidate in result.candidates]
         if any(not spans for spans in verified):
             raise EvidenceValidationError("A candidate has no supporting citation.")
     except EvidenceValidationError:
+        logger.info("Extraction rejected source_id=%s stage=evidence", source_id)
         raise InvalidProviderOutput("A candidate was missing a verbatim quote from its declared source.", stage="evidence") from None
 
     links = {answer.source_id: answer.requirement_id for answer in clarifications}
     reconciled = reconcile_conflict_evidence(result.candidates, verified, source_index, links)
+    logger.info("Extraction grounded source_id=%s verified=%d retained=%d conflicts_removed=%d",
+                source_id, len(verified), len(reconciled), len(verified) - len(reconciled))
     output = ExtractionResult(candidates=reconciled)
+    output._coverage_limited = getattr(raw, "coverage_limited", False)
     output._incomplete = len(reconciled) < len(result.candidates) or any(
         candidate.ambiguity == UNVERIFIED_CONFLICT_WARNING for candidate in reconciled
     )

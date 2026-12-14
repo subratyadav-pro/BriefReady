@@ -248,7 +248,11 @@ export default function AnalysisWorkspace({ client = briefReadyClient }) {
             analyzing={operation === 'analyze'} busy={busy} analyzed={Boolean(analysis)} />)}
           {analysis ? <>
             {requestChanged && <p className="quiet-note" role="status">Showing the last checked request. These results and readiness scores are from the earlier request.</p>}
-            {analysis.warnings.filter((warning) => warning.startsWith('Some conflicting details')).map((warning) =>
+            {!requestChanged && !demo && errors.analyze && <p className="quiet-note" role="status">
+              The latest check failed. The plan shown here is from your last successful check.
+            </p>}
+            {analysis.warnings.filter((warning) => warning.startsWith('Some conflicting details') ||
+              warning.startsWith('We verified only part')).map((warning) =>
               <p className="quiet-note" role="status" key={warning}>{warning}</p>)}
             {tab === 'requirements' && <RequirementsPanel key={`${mode}-${analysis.analysis_id}-${selectionVersion}`}
               requirements={analysis.requirements} selectedId={selectedId} onSelect={selectRequirement}
@@ -277,7 +281,9 @@ export default function AnalysisWorkspace({ client = briefReadyClient }) {
             <EmptyState title="No project plan yet">Check your request to see what’s clear, what needs an answer, and an editable brief.</EmptyState>
             <button type="button" className="button" onClick={() => enter(true)} disabled={busy}>Try an example</button>
           </section> : <ReadinessPanel readiness={analysis?.readiness} requirements={analysis?.requirements}
-            previousScore={previousScore} onBlocker={selectRequirement} />}
+            previousScore={previousScore} onBlocker={selectRequirement}
+            limited={analysis?.warnings.some((warning) => warning.startsWith('We verified only part') ||
+              warning.startsWith('Some conflicting details'))} />}
           {analysis && tab === 'requirements' && <details className="evidence-disclosure" id="evidence-disclosure">
             <summary>Read the original words</summary>
             <EvidenceViewer sources={analysis.sources} selected={selected} sourceId={sourceId} onSource={setSourceId} />

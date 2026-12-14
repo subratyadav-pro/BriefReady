@@ -4,7 +4,7 @@
 
 BriefReady helps clients, freelancers, and student and small development teams turn an informal project request into a reviewable plan. A message like “Build a modern online shop and deliver it ASAP” leaves the design, delivery date, and definition of done open. BriefReady identifies what the client actually said, shows where each detail came from, and asks questions that help the team agree on what to build before work starts.
 
-This repository contains the V1 release candidate. Use `release/v1.0` or `v1.0.0-rc.3` for the verified app. The local demo is ready, and hosted verification is pending.
+This repository contains the V1 release candidate. Use `release/v1.0` or `v1.0.0-rc.4` for the verified app. The V1 feature scope is frozen. The local demo is ready, and hosted verification is pending.
 
 ## What you can do
 
@@ -204,11 +204,11 @@ npm test
 npm run build
 ```
 
-The release-correction suite passed **356 offline checks**, including **282 backend tests and 18 frontend tests**, with **zero failures or skips**. Production builds passed in both live-capable and offline-only modes. Offline checks included browser workflows, prior-analysis preservation, and signed snapshot integrity.
+The RC4 suite passed **436 offline checks**, including **361 backend tests and 18 frontend tests**, with **zero failures or skips**. Both live-capable and offline-only production builds passed. The checks covered browser workflows, captured provider responses, prior-analysis preservation, and signed snapshot integrity.
 
-The corrected engine’s latest live evaluation used **three Gemini requests** on independently labeled synthetic inputs. It matched **13/13 expected decisions** and **17/17 exact evidence spans**. The small evaluation covers selected scenarios. Raw extraction missed some expected facts, and these results cannot establish universal AI accuracy.
+The final acceptance test used one Gemini Free Tier request on a frozen 616-character equipment-loan specification. It returned HTTP 200 in **4.479 seconds** with no truncation. The result matched all **10 confirmed decisions** and **10/10 exact evidence spans**, verified the signed snapshot, and classified project ownership as missing with no evidence attached. It asked one ownership question and reported **89% readiness** and **91% decision progress**.
 
-The final bookstore retest used one additional Gemini Free-tier request with repairs and retries disabled. It returned HTTP 200 in **3.393 seconds**, confirmed all eight expected capabilities, preserved both opposing checkout instructions in one unresolved decision, and returned **22/22 exact evidence spans**. See the release assessment for the earlier partial result and the offline replay.
+Offline replay preserved all 128 labeled bookstore source units, all 61 dense-project export requirements, and all seven greenhouse labels. The dense replay correctly left project ownership missing and excluded export field names from its evidence. The live test and replays cover selected cases. See the [release assessment](docs/V1-release.md) for results and deployment requirements.
 
 ## Security, privacy, and limitations
 
