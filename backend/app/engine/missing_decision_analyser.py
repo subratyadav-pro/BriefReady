@@ -23,6 +23,7 @@ from .requirement_classifier import (
     DIRECT_SUPPORT_REASON, classify_candidate, classify_missing_decision,
 )
 from .requirement_metadata import requirement_facet
+from .semantic_context import application_data_passage
 from .source_assertions import (
     DECISION_SUMMARY, corroborated_decision, equivalent_deliverable, explicit_source_assertion, required_pages_evidence,
 )
@@ -36,6 +37,7 @@ COMMERCE = re.compile(
 SLOT_PREFIX = "decision:"
 SINGLE_CHOICE_SLOTS = {"payment_provider", "delivery_deadline", "budget"}
 logger = logging.getLogger("uvicorn.error.briefready.classification")
+APPLICATION_SLOTS = {"core_functionality", "payment_functionality"}
 SPECIFIC_FIRST = {
     Category.OBJECTIVE_SCOPE: ("scope", "project_objective"),
     Category.DELIVERABLES: ("required_pages", "deliverables"),
@@ -66,19 +68,22 @@ class DecisionAnalysis:
 
 def infer_project_context(sources: Sequence[Source]) -> ProjectContext:
     text = "\n".join(source.text for source in sources)
+    clauses = [source.text[start:end].strip() for source in sources
+               for start, end in decision_passages(source.text)]
+    project_clauses = [clause for clause in clauses if not application_data_passage(clause)]
+    project_text = "\n".join(project_clauses)
     web = bool(WEB_PROJECT.search(text))
     return ProjectContext(
         has_user_interface=web or bool(INTERFACE.search(text)),
-        has_constraints_or_integrations=bool(DECISIONS["constraints_or_integrations"].cue.search(text) or
-                                             requirement_facet(text) or any(integration_choice(line) for line in text.splitlines())),
+        has_constraints_or_integrations=bool(DECISIONS["constraints_or_integrations"].cue.search(project_text) or
+                                             requirement_facet(text) or any(integration_choice(line) for line in project_clauses)),
         is_commerce=any(
             functional_decision(clause) == "payment_functionality"
             or (COMMERCE.search(clause) and not NEGATION.search(clause) and not TENTATIVE.search(clause))
-            for source in sources for start, end in decision_passages(source.text)
-            for clause in (source.text[start:end].strip(),)
+            for clause in project_clauses
         ),
-        budget_relevant=bool(DECISIONS["budget"].cue.search(text)),
-        needs_content=web or bool(DECISIONS["content_owner"].cue.search(text)),
+        budget_relevant=bool(DECISIONS["budget"].cue.search(project_text)),
+        needs_content=web or bool(DECISIONS["content_owner"].cue.search(project_text)),
         needs_page_list=web,
     )
 
@@ -96,7 +101,8 @@ def _slot(candidate: RequirementCandidate, slots: tuple[str, ...], passages: Seq
         return None
     ordered = SPECIFIC_FIRST.get(candidate.category, slots)
     supported = [key for key in ordered if key in slots and any(
-        required_pages_evidence(text) if key == "required_pages" else DECISIONS[key].cue.search(text)
+        (key in APPLICATION_SLOTS or not application_data_passage(text))
+        and (required_pages_evidence(text) if key == "required_pages" else DECISIONS[key].cue.search(text))
         for text in passages
     )]
     return next((key for key in supported if DECISIONS[key].cue.search(candidate.statement)),
@@ -115,6 +121,8 @@ def _mentions(sources: Sequence[Source], key: str, sibling_slots: tuple[str, ...
     for source in sources:
         for start, end in decision_passages(source.text):
             clause = source.text[start:end].strip()
+            if key not in APPLICATION_SLOTS and application_data_passage(clause):
+                continue
             if key in ("core_functionality", "payment_functionality"):
                 primary = functional_decision(clause)
                 if primary:
@@ -261,6 +269,21 @@ def analyse_missing_decisions(
         ) and slots[Category.CONSTRAINTS_INTEGRATIONS]):
             candidate = candidate.model_copy(update={"category": Category.CONSTRAINTS_INTEGRATIONS})
             action = "constraints_or_integrations"
+        application_evidence = {(span.source_id, span.quote) for span, text in clauses if application_data_passage(text)}
+        if application_data_passage(candidate.statement) and application_evidence:
+            candidate = candidate.model_copy(update={"category": Category.FUNCTIONAL_FEATURES})
+            action = "core_functionality"
+        elif candidate.category != Category.FUNCTIONAL_FEATURES and application_evidence:
+            # A model can cite an application field alongside a project assertion.
+            # Retain only evidence that can establish the project decision.
+            remaining = [quote for quote in candidate.evidence if (quote.source_id, quote.quote) not in application_evidence]
+            if not remaining:
+                unsupported += 1
+                continue
+            candidate = candidate.model_copy(update={"evidence": remaining})
+            evidence = validate_evidence(remaining, source_index)
+            clauses = [(span, text) for span, text in clauses if (span.source_id, span.quote) not in application_evidence]
+            cited = [text for _, text in clauses]
         available = slots[candidate.category]
         if not available:
             skipped["inapplicable"] += 1

@@ -12,6 +12,7 @@ from ..schemas.analysis import Evidence, Source, SourceKind
 from ..schemas.extraction import RequirementCandidate
 from .conflict_reconciliation import UNVERIFIED_CONFLICT_WARNING
 from .evidence_validator import CLAUSE_BREAK, enclosing_clause
+from .semantic_context import application_data_passage
 
 VAGUE = re.compile(
     r"\b(?:ASAP|soon|whenever|sometime|modern|user[- ]friendly|intuitive|affordable|"
@@ -173,6 +174,8 @@ def _decision_passages(
     for source in sources.values():
         linked = source.source_id in linked_source_ids
         for clause in CLAUSE_BREAK.split(source.text):
+            if application_data_passage(clause):
+                continue
             cited = (source.source_id, clause) in cited_clauses
             if cited or linked or (source.kind == SourceKind.ORIGINAL and (include_scoped or label.search(clause))):
                 yield source, clause
