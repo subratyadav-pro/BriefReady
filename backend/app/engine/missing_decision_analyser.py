@@ -12,7 +12,7 @@ from ..config.decision_rules import DECISIONS
 from ..config.feature_rules import PAYMENT_IMPLEMENTATION, functional_decision, standalone_implementation_choice
 from ..schemas.analysis import Clarification, Requirement, RequirementStatus, Source
 from ..schemas.extraction import CandidateBasis, CandidateQuote, RequirementCandidate
-from .ambiguity_detector import ANSWER_RECONCILIATION_REASON, NEGATION, TENTATIVE, deadline_values
+from .ambiguity_detector import ANSWER_RECONCILIATION_REASON, NEGATION, TENTATIVE, deadline_values, numeric_dimension
 from .decision_grounding import atomic_candidates, implementation_only_warning, independently_routed_action
 from .conflict_reconciliation import instruction
 from .evidence_validator import decision_passages, enclosing_clause, index_sources, validate_evidence
@@ -50,6 +50,7 @@ class DecisionAnalysis:
     recovered_decisions: int = 0
     unsupported_candidates: int = 0
     coverage_limited: bool = False
+    source_incomplete: bool = False
 
     @property
     def blocker_ids(self) -> tuple[str, ...]:
@@ -87,6 +88,8 @@ def _candidate_key(candidate: RequirementCandidate) -> str:
 
 
 def _slot(candidate: RequirementCandidate, slots: tuple[str, ...], passages: Sequence[str]) -> str | None:
+    if numeric_dimension(candidate.category, candidate.statement) != "primary":
+        return None
     ordered = SPECIFIC_FIRST.get(candidate.category, slots)
     supported = [key for key in ordered if key in slots and any(DECISIONS[key].cue.search(text) for text in passages)]
     return next((key for key in supported if DECISIONS[key].cue.search(candidate.statement)),
@@ -115,6 +118,10 @@ def _mentions(sources: Sequence[Source], key: str, sibling_slots: tuple[str, ...
                 yield CandidateQuote(source_id=source.source_id, quote=clause)
                 continue
             if not DECISIONS[key].cue.search(clause):
+                continue
+            if key == "delivery_deadline" and numeric_dimension(Category.TIMELINE, clause) != "primary":
+                continue
+            if key == "budget" and numeric_dimension(Category.BUDGET, clause) != "primary":
                 continue
             if excluded in sibling_slots and DECISIONS[excluded].cue.search(clause):
                 continue

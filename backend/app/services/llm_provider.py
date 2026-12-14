@@ -4,8 +4,10 @@ import re
 from typing import Protocol
 
 import httpx
+from pydantic import ValidationError
 
 from ..config.settings import Settings
+from .indexed_extraction import INDEXED_INSTRUCTIONS, IndexedInput, IndexedOutput
 
 logger = logging.getLogger("uvicorn.error.briefready.provider")
 GEMINI_OUTPUT_TOKENS = 4096
@@ -218,7 +220,13 @@ class GeminiProvider:
         self, *, instructions: str, source_data: str, schema: dict, timeout_seconds: float
     ) -> str:
         compact = "RequirementCandidate" in schema.get("$defs", {})
-        if compact:
+        indexed = IndexedInput.prepare(source_data) if compact else None
+        response_schema = _compact_gemini_extraction(schema)
+        if indexed:
+            instructions = INDEXED_INSTRUCTIONS
+            source_data = indexed.data
+            response_schema = gemini_schema(IndexedOutput.model_json_schema())
+        elif compact:
             instructions += (
                 "\nFor this schema, omit the statement property. Return only explicitly stated decisions. "
                 "Put the candidate's exact standalone statement in its first evidence quote. "
@@ -229,7 +237,7 @@ class GeminiProvider:
             "contents": [{"role": "user", "parts": [{"text": source_data}]}],
             "generationConfig": {
                 "responseMimeType": "application/json",
-                "responseJsonSchema": _compact_gemini_extraction(schema),
+                "responseJsonSchema": response_schema,
                 "maxOutputTokens": GEMINI_OUTPUT_TOKENS,
             },
         }
@@ -238,7 +246,16 @@ class GeminiProvider:
             {"x-goog-api-key": self._key.get_secret_value()}, payload,
             timeout_seconds=timeout_seconds, transport=self._transport, trust_env=False,
         )
-        raw = self._completion_text(response)
+        try:
+            raw = self._completion_text(response)
+            if indexed:
+                return indexed.expand(raw)
+        except InvalidProviderOutput as exc:
+            if not indexed or exc.stage == "output_limit":
+                raise
+            raise InvalidProviderOutput("Invalid indexed completion.", stage="references") from None
+        except (ValidationError, ValueError, KeyError):
+            raise InvalidProviderOutput("Invalid indexed references.", stage="references") from None
         return _restore_gemini_statements(raw) if compact else raw
 
     @classmethod

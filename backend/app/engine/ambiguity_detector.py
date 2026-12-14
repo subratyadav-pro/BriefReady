@@ -56,6 +56,11 @@ MONEY = re.compile(
 )
 CURRENCIES = {"\u20b9": "INR", "\u20ac": "EUR", "\u00a3": "GBP"}
 SCALES = {"k": 1_000, "m": 1_000_000}
+NAMED_MILESTONE = re.compile(r"^(?P<name>[\w /-]{3,90}?)\s+(?:deadline|date)\s*:", re.I)
+FINAL_MILESTONE = re.compile(r"\b(?:final|delivery|launch|go.live)\b", re.I)
+INSTALLMENT = re.compile(r"^\s*(?:before|after|upon|on)\s+\S", re.I)
+BUDGET_POLICY = re.compile(r"\b(?:excluded from the (?:\w+ )?budget|without written (?:\w+ )?approval)\b", re.I)
+FIXED_DEADLINE_POLICY = re.compile(r"\b(?:final )?(?:delivery |deployment )?deadline is fixed\b", re.I)
 
 
 CONTRADICTION_REASON = "The available statements contain a potential unresolved contradiction."
@@ -93,6 +98,24 @@ def budget_values(text: str) -> set[tuple[str, Decimal]]:
         for currency in (match["currency"].upper(),)
         for scale in (SCALES.get((match["scale"] or "").lower(), 1),)
     }
+
+
+def numeric_dimension(category: Category, text: str) -> str:
+    """Distinguish named schedule events and payment terms from single-value slots."""
+    text = text.strip().lstrip("-*• ")
+    if category == Category.TIMELINE:
+        if FIXED_DEADLINE_POLICY.search(text) and not deadline_values(text):
+            return "policy"
+        if milestone := NAMED_MILESTONE.match(text):
+            name = " ".join(milestone["name"].casefold().split())
+            if not FINAL_MILESTONE.search(name):
+                return name
+    if category == Category.BUDGET:
+        if (amount := MONEY.match(text)) and INSTALLMENT.match(text[amount.end():]):
+            return "installment " + " ".join(text[amount.end():].casefold().rstrip(".").split())
+        if BUDGET_POLICY.search(text) and not budget_values(text):
+            return "policy"
+    return "primary"
 
 
 def _value_conflict(values: set, category: Category) -> bool:
@@ -148,7 +171,8 @@ def assess_ambiguity(
         issues.append("The specification leaves a required detail undecided.")
 
     conflict = bool(candidate.potential_conflict)
-    if candidate.category in (Category.TIMELINE, Category.BUDGET):
+    dimension = numeric_dimension(candidate.category, candidate.statement)
+    if candidate.category in (Category.TIMELINE, Category.BUDGET) and dimension != "policy":
         is_timeline = candidate.category == Category.TIMELINE
         parse = deadline_values if is_timeline else budget_values
         label = TIMELINE_LABEL if is_timeline else BUDGET_LABEL
@@ -167,6 +191,8 @@ def assess_ambiguity(
         values = set()
         corrected = False
         for source, clause in _decision_passages(sources, linked_source_ids, label, set(clauses)):
+            if numeric_dimension(candidate.category, clause) != dimension:
+                continue
             observed = parse(clause)
             if not observed:
                 continue
@@ -188,7 +214,7 @@ def assess_ambiguity(
         if _value_conflict(values, candidate.category) or (values and not proposed <= values):
             conflict = True
 
-    else:
+    elif candidate.category not in (Category.TIMELINE, Category.BUDGET):
         linked_answers = {
             tuple(source.text.casefold().split())
             for source in sources.values()

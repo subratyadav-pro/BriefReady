@@ -69,8 +69,8 @@ async def extract_requirements(
                     if loop.time() >= deadline:
                         raise ProviderTimeout("The extraction deadline expired.")
                     return result
-                except InvalidProviderOutput:
-                    if attempt + 1 == settings.llm_max_attempts:
+                except InvalidProviderOutput as exc:
+                    if exc.stage in {"output_limit", "references"} or attempt + 1 == settings.llm_max_attempts:
                         raise
     except TimeoutError:
         raise ProviderTimeout("The extraction deadline expired.") from None
@@ -84,6 +84,11 @@ def parse_candidates(
         result = ExtractionResult.model_validate_json(raw)
     except ValidationError:
         raise InvalidProviderOutput("The extraction response did not match its schema.", stage="schema") from None
+
+    if offsets := getattr(raw, "spans", None):
+        for candidate, spans in zip(result.candidates, offsets, strict=True):
+            for quote, span in zip(candidate.evidence, spans, strict=True):
+                quote._span = span
 
     source_index = index_sources(sources) if sources else {
         identifier: Source(source_id=identifier, kind=SourceKind.ORIGINAL, text=text)
@@ -104,6 +109,7 @@ def parse_candidates(
     logger.info("Extraction grounded source_id=%s verified=%d retained=%d conflicts_removed=%d",
                 source_id, len(verified), len(reconciled), len(verified) - len(reconciled))
     output = ExtractionResult(candidates=reconciled)
+    output._coverage_limited = getattr(raw, "coverage_limited", False)
     output._incomplete = len(reconciled) < len(result.candidates) or any(
         candidate.ambiguity == UNVERIFIED_CONFLICT_WARNING for candidate in reconciled
     )

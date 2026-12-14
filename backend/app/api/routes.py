@@ -34,7 +34,7 @@ PROVIDER_FAILURES = {
     ProviderRequestRejected: (502, ("provider_request_rejected", "The analysis provider rejected the request. Check the backend model configuration.")),
     ProviderRefused: (502, ("provider_refused", "The analysis provider declined to process the request.")),
 }
-SAFE_PROVIDER_STAGES = {"transport", "envelope", "output_limit", "schema", "evidence", "conflict", "coverage"}
+SAFE_PROVIDER_STAGES = {"transport", "envelope", "output_limit", "schema", "evidence", "conflict", "coverage", "references"}
 
 
 class LimitedBodyRoute(APIRoute):
