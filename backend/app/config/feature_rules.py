@@ -29,7 +29,8 @@ PAYMENT_ASSERTION = re.compile(
     r"(?:accept|support|enable|allow|take|process|offer)\s+"
     r"(?:(?:online|card|credit card|debit card)\s+){0,2}payments?\b|"
     r"(?:customers?|shoppers?|users?)\s+(?:must(?: be able to)?|can|should be able to)\s+pay\s+(?:online|by card)\b|"
-    r"(?:online|card) payments?\s+(?:is|are)\s+required\b)", re.I,
+    r"(?:online|card) payments?\s+(?:is|are)\s+required\b|"
+    r"payments?\s+must support\s+(?:UPI|(?:credit |debit )?cards?)\b)", re.I,
 )
 CONDITIONAL_PREFIX = re.compile(r"^(?:if|unless|provided that|subject to)\b[^,;]{1,180},\s*", re.I)
 NONCOMMITTAL_PREFIX = re.compile(r"^(?:maybe|perhaps|possibly)\s+", re.I)

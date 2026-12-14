@@ -82,6 +82,13 @@ def validate_evidence(
         source = sources.get(item.source_id)
         if source is None:
             raise EvidenceValidationError("Evidence refers to an unknown source.")
+        if item._span is not None:
+            start, end = item._span
+            if not 0 <= start < end <= len(source.text) or source.text[start:end] != item.quote:
+                raise EvidenceValidationError("Indexed evidence does not match its source range.")
+            key = (item.source_id, start, end)
+            matches[key] = Evidence(source_id=item.source_id, quote=item.quote, start=start, end=end)
+            continue
         start = source.text.find(item.quote)
         if start < 0:
             raise EvidenceValidationError("The quotation does not appear verbatim in its source.")

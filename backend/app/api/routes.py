@@ -1,5 +1,6 @@
 import logging
 from typing import Annotated
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
@@ -11,7 +12,7 @@ from ..engine.clarification_history import ClarificationHistory
 from ..engine.input_processor import prepare_original
 from ..schemas.analysis import MAX_BODY_BYTES, Analysis
 from ..schemas.requests import AnalyzeRequest, RefineRequest
-from ..services.analysis_service import build_analysis
+from ..services.analysis_service import COVERAGE_WARNING, INCOMPLETE_WARNING, UnusableAnalysis, build_analysis
 from ..services.llm_provider import (
     InvalidProviderOutput, LLMProvider, ProviderError, ProviderPayloadTooLarge, ProviderRateLimited,
     ProviderRefused, ProviderRequestRejected, ProviderTimeout,
@@ -22,16 +23,18 @@ from .errors import ANALYSIS_ERRORS, error_response
 from .request_limits import BudgetedProvider, RequestLimits, RequestThrottled
 
 logger = logging.getLogger(__name__)
+trace_logger = logging.getLogger("uvicorn.error.briefready.requests")
 
 PROVIDER_FAILURES = {
     ProviderRateLimited: (429, None),
     ProviderTimeout: (504, None),
     InvalidProviderOutput: (502, ("provider_invalid_output", "The analysis provider returned an invalid result.")),
+    UnusableAnalysis: (502, ("analysis_unusable", "We could not verify enough of this request to make a project plan.")),
     ProviderPayloadTooLarge: (502, ("provider_payload_too_large", "The analysis provider could not process the request size.")),
     ProviderRequestRejected: (502, ("provider_request_rejected", "The analysis provider rejected the request. Check the backend model configuration.")),
     ProviderRefused: (502, ("provider_refused", "The analysis provider declined to process the request.")),
 }
-SAFE_PROVIDER_STAGES = {"transport", "envelope", "output_limit", "schema", "evidence", "conflict"}
+SAFE_PROVIDER_STAGES = {"transport", "envelope", "output_limit", "schema", "evidence", "conflict", "coverage", "references"}
 
 
 class LimitedBodyRoute(APIRoute):
@@ -39,6 +42,7 @@ class LimitedBodyRoute(APIRoute):
         handle_request = super().get_route_handler()
 
         async def limit_body(request: Request):
+            request.state.request_id = str(uuid4())
             receive = request.receive
             received = 0
 
@@ -52,7 +56,11 @@ class LimitedBodyRoute(APIRoute):
                 return message
 
             try:
-                return await handle_request(Request(request.scope, receive_limited))
+                response = await handle_request(Request(request.scope, receive_limited))
+                response.headers["X-Request-ID"] = request.state.request_id
+                if quality := getattr(request.state, "analysis_quality", None):
+                    response.headers["X-Analysis-Quality"] = quality
+                return response
             except (StarletteHTTPException, RequestValidationError):
                 raise
             except SnapshotIntegrityError:
@@ -62,14 +70,16 @@ class LimitedBodyRoute(APIRoute):
             except ProviderError as exc:
                 status, detail = PROVIDER_FAILURES.get(type(exc), (502, None))
                 logger.warning(
-                    "Provider failure operation=%s kind=%s stage=%s upstream_status=%s",
+                    "Provider failure operation=%s kind=%s stage=%s upstream_status=%s request_id=%s",
                     self.name, type(exc).__name__,
                     exc.stage if exc.stage in SAFE_PROVIDER_STAGES else "unspecified",
                     exc.upstream_status if type(exc.upstream_status) is int else None,
+                    request.state.request_id,
                 )
                 delay = exc.retry_after
                 headers = {"Retry-After": str(delay)} if type(delay) is int and 1 <= delay <= 3600 else None
-                return error_response(status, headers, detail=detail)
+                return error_response(status, {**(headers or {}), "X-Request-ID": request.state.request_id,
+                                               "X-Analysis-Quality": "failed"}, detail=detail)
             except Exception:
                 logger.error("An unexpected API request failure occurred.")
                 return error_response(500)
@@ -97,6 +107,13 @@ def client_host(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
+def record_response_quality(request: Request, analysis: Analysis) -> None:
+    quality = "partial" if {COVERAGE_WARNING, INCOMPLETE_WARNING}.intersection(analysis.warnings) else "completed"
+    request.state.analysis_quality = quality
+    trace_logger.info("Analysis response request_id=%s analysis_id=%s revision=%d quality=%s",
+                      request.state.request_id, analysis.analysis_id, analysis.revision, quality)
+
+
 router = APIRouter(route_class=LimitedBodyRoute)
 
 
@@ -115,8 +132,11 @@ async def analyze(
 ) -> Analysis:
     with limits.request(client_host(http_request), "analyze", request.model_dump_json(), settings):
         history = ClarificationHistory((prepare_original(request.request_text),))
+        trace_logger.info("Analysis started request_id=%s source_id=%s characters=%d", http_request.state.request_id,
+                    history.sources[0].source_id, len(request.request_text))
         budgeted = BudgetedProvider(settings, limits, provider)
         analysis = await build_analysis(history, settings=settings, provider=budgeted)
+        record_response_quality(http_request, analysis)
         return SnapshotSigner(settings).sign(analysis)
 
 
@@ -132,4 +152,6 @@ async def refine(
         signer = SnapshotSigner(settings)
         signer.verify(request.previous)
         budgeted = BudgetedProvider(settings, limits, provider)
-        return signer.sign(await refine_analysis(request, settings=settings, provider=budgeted))
+        analysis = signer.sign(await refine_analysis(request, settings=settings, provider=budgeted))
+        record_response_quality(http_request, analysis)
+        return analysis

@@ -19,6 +19,7 @@ class AmbiguityScope(StrEnum):
 class CandidateQuote(ContractModel):
     source_id: Text
     quote: Text
+    _span: tuple[int, int] | None = PrivateAttr(default=None)
 
 
 class RequirementCandidate(ContractModel):
@@ -42,3 +43,4 @@ class RequirementCandidate(ContractModel):
 class ExtractionResult(ContractModel):
     candidates: list[RequirementCandidate]
     _incomplete: bool = PrivateAttr(default=False)
+    _coverage_limited: bool = PrivateAttr(default=False)

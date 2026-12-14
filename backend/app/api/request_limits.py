@@ -95,9 +95,13 @@ class BudgetedProvider:
         self._settings = settings
         self._limits = limits
         self._provider = provider
+        self._attempts = 0
 
     async def complete(self, **kwargs) -> str:
+        if self._attempts >= self._settings.llm_max_attempts:
+            raise RequestThrottled("local_rate_limited", "This check reached its analysis request limit.", 1)
         if self._provider is None:
             self._provider = create_provider(self._settings)
         self._limits.provider_attempt(self._settings)
+        self._attempts += 1
         return await self._provider.complete(**kwargs)
