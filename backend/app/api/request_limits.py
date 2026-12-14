@@ -9,6 +9,7 @@ from time import monotonic
 
 from ..config.settings import Settings
 from ..services.llm_provider import LLMProvider, create_provider
+from .persistent_quota import PersistentQuota, QuotaUnavailable
 
 MINUTE = 60
 DAY = 86_400
@@ -91,17 +92,24 @@ class RequestLimits:
 
 
 class BudgetedProvider:
-    def __init__(self, settings: Settings, limits: RequestLimits, provider: LLMProvider | None):
+    def __init__(self, settings: Settings, limits: RequestLimits, provider: LLMProvider | None,
+                 persistent: PersistentQuota | None = None):
         self._settings = settings
         self._limits = limits
         self._provider = provider
         self._attempts = 0
+        self._persistent = persistent
 
     async def complete(self, **kwargs) -> str:
         if self._attempts >= self._settings.llm_max_attempts:
             raise RequestThrottled("local_rate_limited", "This check reached its analysis request limit.", 1)
+        if self._settings.briefready_env == "production" and self._persistent is None:
+            raise QuotaUnavailable
         if self._provider is None:
             self._provider = create_provider(self._settings)
-        self._limits.provider_attempt(self._settings)
+        if self._persistent is None:
+            self._limits.provider_attempt(self._settings)
+        elif wait := await self._persistent.provider_wait():
+            raise RequestThrottled("local_rate_limited", "The shared analysis limit has been reached.", wait)
         self._attempts += 1
         return await self._provider.complete(**kwargs)

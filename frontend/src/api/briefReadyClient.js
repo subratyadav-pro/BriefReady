@@ -1,8 +1,11 @@
 export const offlineDemoOnly = import.meta.env?.VITE_OFFLINE_DEMO === 'true';
+export const requiresDemoCode = import.meta.env?.VITE_REQUIRE_ACCESS_CODE === 'true';
 
 const apiBaseUrl = (import.meta.env?.VITE_API_BASE_URL?.trim() ||
   (import.meta.env?.DEV ? 'http://127.0.0.1:8000' : '')).replace(/\/+$/, '');
 const messages = {
+  access_code_required: 'Enter a valid demo access code to check your project. Your work is still here.',
+  quota_unavailable: 'Live checks are temporarily unavailable. Your work is still here. Try again later.',
   invalid_snapshot: 'We can’t reopen this version. Copy anything you want to keep, then check your request again.',
   body_too_large: 'There’s too much text to check at once. Try shortening your request or answer.',
   validation_error: 'We couldn’t use that text. Check that your request or answer isn’t blank or over the limit.',
@@ -29,7 +32,7 @@ function invalidResponse() {
 }
 
 export function createBriefReadyClient(baseUrl = apiBaseUrl, fetchRequest = globalThis.fetch) {
-  async function request(path, body) {
+  async function request(path, body, accessCode) {
     if (offlineDemoOnly) throw new Error('This offline example does not send project requests.');
     let response;
     try {
@@ -37,7 +40,7 @@ export function createBriefReadyClient(baseUrl = apiBaseUrl, fetchRequest = glob
         method: body === undefined ? 'GET' : 'POST',
         cache: 'no-store',
         ...(body === undefined ? {} : {
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...(accessCode ? { Authorization: `Bearer ${accessCode}` } : {}) },
           body: JSON.stringify(body),
         }),
         signal: AbortSignal.timeout(body === undefined ? 5000 : 55000),
@@ -59,13 +62,15 @@ export function createBriefReadyClient(baseUrl = apiBaseUrl, fetchRequest = glob
           && Number.isInteger(delay) && delay >= 1 && delay <= 3600) {
         throw new Error(`We can’t check this right now. Wait ${delay} seconds and try again. Your work is still here.`);
       }
-      throw new Error(Object.hasOwn(messages, code) ? messages[code] : 'We couldn’t complete that. Try again.');
+      const error = new Error(Object.hasOwn(messages, code) ? messages[code] : 'We couldn’t complete that. Try again.');
+      error.code = code;
+      throw error;
     }
     return data;
   }
 
-  async function analysis(path, body) {
-    const data = await request(path, body);
+  async function analysis(path, body, accessCode) {
+    const data = await request(path, body, accessCode);
     if (!data || typeof data.analysis_id !== 'string' || !Number.isInteger(data.revision)
       || !/^[a-f0-9]{64}$/.test(data.snapshot_token ?? '') || typeof data.brief !== 'string'
       || !Array.isArray(data.readiness?.categories) || !Array.isArray(data.readiness?.blocker_ids)
@@ -80,11 +85,11 @@ export function createBriefReadyClient(baseUrl = apiBaseUrl, fetchRequest = glob
       if (result?.status !== 'ok') throw invalidResponse();
       return result;
     },
-    analyze(requestText) {
-      return analysis('/api/analyze', { request_text: requestText });
+    analyze(requestText, accessCode) {
+      return analysis('/api/analyze', { request_text: requestText }, accessCode);
     },
-    refine(previous, { answers = [], edits = [] }) {
-      return analysis('/api/refine', { previous, answers, edits });
+    refine(previous, { answers = [], edits = [] }, accessCode) {
+      return analysis('/api/refine', { previous, answers, edits }, accessCode);
     },
   };
 }

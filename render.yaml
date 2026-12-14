@@ -20,6 +20,12 @@ services:
         sync: false
       - key: SNAPSHOT_SIGNING_KEY
         sync: false
+      - key: ACCESS_CODE_SHA256
+        sync: false
+      - key: UPSTASH_REDIS_REST_URL
+        sync: false
+      - key: UPSTASH_REDIS_REST_TOKEN
+        sync: false
       - key: LLM_PROVIDER
         value: gemini
       - key: LLM_MODEL

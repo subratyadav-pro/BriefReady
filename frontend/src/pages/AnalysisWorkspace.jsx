@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { briefReadyClient, offlineDemoOnly } from '../api/briefReadyClient.js';
+import { briefReadyClient, offlineDemoOnly, requiresDemoCode } from '../api/briefReadyClient.js';
 import ClarificationsPanel from '../components/ClarificationsPanel.jsx';
 import EvidenceViewer from '../components/EvidenceViewer.jsx';
 import OutputPanel from '../components/OutputPanel.jsx';
@@ -19,6 +19,8 @@ export default function AnalysisWorkspace({ client = briefReadyClient }) {
   const [started, setStarted] = useState(false);
   const [mode, setMode] = useState('live');
   const [health, setHealth] = useState('checking');
+  const [demoCodeRequired, setDemoCodeRequired] = useState(requiresDemoCode);
+  const [demoCode, setDemoCode] = useState('');
   const [text, setText] = useState('');
   const [requestVersion, setRequestVersion] = useState(0);
   const [live, setLive] = useState(null);
@@ -125,6 +127,7 @@ export default function AnalysisWorkspace({ client = briefReadyClient }) {
       await work();
       return true;
     } catch (error) {
+      if (error.code === 'access_code_required') setDemoCodeRequired(true);
       setErrors((old) => ({ ...old, [kind]: error.message }));
       return false;
     } finally {
@@ -135,7 +138,7 @@ export default function AnalysisWorkspace({ client = briefReadyClient }) {
 
   function analyze() {
     return run('analyze', async () => {
-      const next = await client.analyze(text);
+      const next = await client.analyze(text, demoCode.trim());
       setHealth('online');
       setLive(next);
       setLivePreviousScore(null);
@@ -152,7 +155,7 @@ export default function AnalysisWorkspace({ client = briefReadyClient }) {
 
   function refine(changes, kind) {
     return run(kind, async () => {
-      const next = await client.refine(live, changes);
+      const next = await client.refine(live, changes, demoCode.trim());
       if (next.analysis_id !== live.analysis_id || next.revision !== live.revision + 1) {
         throw new Error('We couldn’t update your plan. Your last version is still here.');
       }
@@ -245,6 +248,7 @@ export default function AnalysisWorkspace({ client = briefReadyClient }) {
           {tab === 'describe' && (demo ? <section className="panel request-panel"><h2>What the bookshop asked for</h2>
             <p className="source-text">{analysis.sources[0].text}</p>
           </section> : <RequestForm key={requestVersion} text={text} onChange={setText} onAnalyze={analyze} error={errors.analyze}
+            demoCodeRequired={demoCodeRequired} demoCode={demoCode} onDemoCodeChange={setDemoCode}
             analyzing={operation === 'analyze'} busy={busy} analyzed={Boolean(analysis)} />)}
           {analysis ? <>
             {requestChanged && <p className="quiet-note" role="status">Showing the last checked request. These results and readiness scores are from the earlier request.</p>}

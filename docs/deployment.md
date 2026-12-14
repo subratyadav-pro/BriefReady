@@ -1,12 +1,14 @@
 # Deploy BriefReady V1 for a controlled demonstration
 
-Use `release/v1.0` from `subratyadav-pro/BriefReady`. Record the full Git commit before deploying and verify that each host built that commit. The safe free hosting path is the offline demonstration below. Live hosted analysis requires access controls on the backend itself because the Render web service URL can be reached directly.
+Use `release/v1.0` from `subratyadav-pro/BriefReady`. Record the full Git commit before deploying and verify that each host built that commit. The connected build requires a demo code for both AI endpoints. The offline build remains available without a code. Hosted URLs and acceptance results are pending.
 
 ## Free-tier eligibility and limits
 
 - **Vercel Hobby** is intended for personal, non-commercial projects. The account needs permission to import the repository. Hobby cannot import private repositories owned by a GitHub organization. Choose Node.js `24.x`. [Hobby plan](https://vercel.com/docs/plans/hobby) · [Git restrictions](https://vercel.com/docs/git) · [Node.js versions](https://vercel.com/docs/functions/runtimes/node-js/node-js-versions)
 - **Render Free** provides 750 instance hours per workspace per month, spins down after 15 minutes without inbound traffic, and typically takes about a minute to wake. The filesystem is ephemeral and included bandwidth and build minutes also apply. Use a Free instance without adding a payment method. [Render Free limits](https://render.com/docs/free)
 - **Gemini** uses `gemini-3.5-flash-lite` with standard text input and output under the Developer API Free tier. The Google project attached to the key must have billing disabled. Confirm its actual quotas and region eligibility in Google AI Studio. The values below cap BriefReady's usage and cannot reserve or increase Google quota. [Gemini pricing](https://aistudio.google.com/docs/pricing#gemini-3.5-flash-lite) · [Gemini rate limits](https://aistudio.google.com/docs/rate-limits)
+
+- **Upstash Redis Free** provides 256 MB of storage, 500,000 commands per month and 10 GB of bandwidth. Use a dedicated Free database and keep its write token on Render. [Upstash Redis pricing](https://upstash.com/pricing/redis) ? [Upstash REST API](https://upstash.com/docs/redis/features/restapi)
 
 ## Deploy the offline demonstration on Vercel
 
@@ -19,7 +21,7 @@ If you want to restrict who sees the offline example, Vercel now offers **Vercel
 
 ## 1. Set up a protected Render backend
 
-Keep the Gemini credential out of any Render service reachable without authorization. Before provisioning the live configuration, establish and verify a backend access control that guards both `/api/analyze` and `/api/refine`, including direct requests to the provider-generated Render hostname. The V1 limiter and CORS policy cannot provide that protection. Use the offline deployment if a protected backend is unavailable. [Render Free service limits](https://render.com/docs/free)
+Start by signing in to the [Upstash console](https://console.upstash.com/) and creating a Free regional Redis database near Render. Copy the HTTPS REST URL and write token privately into Render. Production refuses startup if required security settings are missing. Both `/api/analyze` and `/api/refine` require a valid demo code over HTTPS, including direct requests to Render.
 
 1. After deployment approval, create or sign into a Render account, connect GitHub and grant access to the BriefReady repository. In the dashboard select **New → Web Service** → the BriefReady repository.
 2. Select the `release/v1.0` branch, **Python** runtime and **Free** instance. Set **Root Directory** to `backend`. Turn **Auto-Deploy** off. The repository's `render.yaml` records equivalent settings for teams using a Blueprint.
@@ -42,6 +44,9 @@ Keep the Gemini credential out of any Render service reachable without authoriza
 | `LLM_MODEL` | `gemini-3.5-flash-lite` |
 | `GEMINI_API_KEY` | The secret key from the existing Free-tier Google project |
 | `SNAPSHOT_SIGNING_KEY` | A separate cryptographically random secret, at least 32 characters. Keep the same value across every restart and redeploy. |
+| `ACCESS_CODE_SHA256` | Comma-separated SHA-256 hashes of individual high-entropy demo codes (up to 32). |
+| `UPSTASH_REDIS_REST_URL` | The HTTPS REST origin issued by Upstash. |
+| `UPSTASH_REDIS_REST_TOKEN` | The secret write token from the Free Redis database. |
 | `LLM_TIMEOUT_SECONDS` | `30` |
 | `LLM_MAX_ATTEMPTS` | `1` for the controlled demonstration |
 | `RATE_LIMIT_CLIENT_PER_MINUTE` | `8` to start |
@@ -50,15 +55,15 @@ Keep the Gemini credential out of any Render service reachable without authoriza
 
 For a new signing key, run `Set-Clipboard -Value (python -c "import secrets; print(secrets.token_urlsafe(48))")` in a private PowerShell session, paste directly into Render's secret field, then clear the clipboard. Keep a private backup if your team needs recovery. Changing the key invalidates existing snapshots. Keep both keys out of source files, logs and frontend settings. [Render environment variables](https://render.com/docs/configure-environment-variables) · [Python version configuration](https://render.com/docs/python-version)
 
-4. Set the exact frontend origin after assigning it. Verify unauthenticated requests are blocked before supplying the key to the protected service. Save the environment and deploy the named release commit. Wait for Render's status to become **Live**. Visit the health endpoint and expect `200` with `{"status":"ok"}`. This checks whether the process responds.
-5. Record the Render HTTPS origin without `/api`. One worker and one instance preserve the meaning of in-memory quota and duplicate-request limits. The counters reset on every process restart or Free-instance wake. Requests sharing a reverse-proxy peer address may share the client allowance. The process intentionally ignores forwarded IP headers. CORS controls browser origins and provides no authentication against direct callers.
+4. Generate a different random code for each intended visitor, using a private password generator or Python's `secrets.token_urlsafe(32)`. Hash each exact code with SHA-256 and put only the hex digests in Render. Share each raw code privately. To revoke a code, remove its digest and redeploy. Keep codes, hashes, and secrets out of logs and frontend settings.
+5. Set the assigned frontend origin and deploy the named release commit. Wait for **Live** and check `/api/health` for HTTP 200 and `{"status":"ok"}`. Record the Render HTTPS origin without `/api`. Verify both protected endpoints return 401 without a code. Redis atomically enforces a rolling per-code minute allowance and shared provider minute and day limits. A Redis outage returns 503 and prevents provider calls. Keep the same database and signing key across deploys. Duplicate-in-flight detection remains process-local.
 
 ## 2. Set up the Vercel frontend
 
 1. After deployment approval, create or sign into a Hobby account for eligible non-commercial use and sign in with GitHub. Select **Add New → Project**, import `subratyadav-pro/BriefReady`, and select the `frontend` root with the **Vite** preset.
 2. Select `release/v1.0` as the **Production Branch** in project settings before making the release available. Verify the selected commit in the deployment screen. Disable or avoid other automatic branch deployments for the demo, and leave preview deployments disconnected from the live API. [Vercel build settings](https://vercel.com/docs/builds/configure-a-build) · [Vercel branch deployments](https://vercel.com/docs/git)
 3. Select Node.js `24.x`. The install command is `npm ci`, the build command is `npm run build` and the output directory is `dist`. These settings are included in `frontend/vercel.json`. Keep the Vercel system environment variables exposed to the build so the production API URL check runs.
-4. In **Settings → Environment Variables**, set `VITE_API_BASE_URL` for **Production** only, such as `https://briefready-api.onrender.com`. Omit `/api`. The URL is a public build value. Gemini credentials and `SNAPSHOT_SIGNING_KEY` belong on Render.
+4. In **Settings → Environment Variables**, set `VITE_API_BASE_URL` for **Production** only, such as `https://briefready-api.onrender.com`. Omit `/api`. Set `VITE_REQUIRE_ACCESS_CODE=true` and leave `VITE_OFFLINE_DEMO` unset for the connected build. The URL and mode flag are public build values. All secrets belong on Render.
 5. Deploy the release commit. Check the resulting HTTPS domain and enter that exact origin in Render's `ALLOWED_ORIGINS`, then redeploy Render if it changed. Rebuild the frontend whenever its API origin changes. If the original Vercel project import would start with the wrong branch, create the project by importing the release branch URL where supported or use a manual deployment from the verified branch. Do not present a preview of another commit as the release.
 
 If Vercel Hobby is ineligible for the repository, a Cloudflare Pages Free frontend uses the same root, build command, `dist` directory and production API URL. Choose the release branch and update Render's allowlist to the actual `pages.dev` origin. Free Pages currently allows up to 500 builds per month. Render remains the Python API host in this alternative. [Pages limits](https://developers.cloudflare.com/pages/platform/limits/) · [React on Pages](https://developers.cloudflare.com/pages/framework-guides/deploy-a-react-site/)
@@ -72,14 +77,14 @@ If Vercel Hobby is ineligible for the repository, a Cloudflare Pages Free fronte
 curl.exe -i -X OPTIONS 'https://briefready-api.onrender.com/api/analyze' `
   -H 'Origin: https://briefready-demo.vercel.app' `
   -H 'Access-Control-Request-Method: POST' `
-  -H 'Access-Control-Request-Headers: Content-Type'
+  -H 'Access-Control-Request-Headers: Content-Type, Authorization'
 ```
 
-3. Reserve separately authorized provider quota before testing hosted live analysis or refinement. Use the synthetic request in the [demo guide](demo.md), inspect two exact quotations, answer a linked question and verify the same analysis ID, the next revision, the original source, the changed brief, and the unaffected checklist or decisions. Review suspicious output manually.
+3. Verify that direct requests with no code or a wrong code return 401 on both protected endpoints. An authorized deliberately invalid request can check that the authentication step is passed without calling Gemini. Reserve separately authorized provider quota before testing hosted live analysis or refinement. Use the synthetic request in the [demo guide](demo.md), inspect two exact quotations, answer a linked question and verify the same analysis ID, the next revision, the original source, the changed brief, and the unaffected checklist or decisions. Review suspicious output manually.
 4. Keep a browser tab open with a valid snapshot. Restart the backend through the dashboard without changing the signing key, wait for healthy status, then make an edit-only refinement from the same tab. Confirm the old snapshot works. A browser refresh clears the tab's project state. The local release tested this across separate Uvicorn processes.
 5. Check recovery after a frontend connection loss and after a simulated quota or duplicate rejection. Use the offline regression harness for repeatable 429 tests and avoid intentionally exhausting the hosted provider quota. Check the mobile layout, keyboard controls, copy and download, and the labeled offline example.
 6. Save timestamps, host deployment IDs and observations. Until these checks are complete, describe the deployment as pending hosted verification.
 
 ## 4. Roll back
 
-Pause both hosts' automatic deploys and record the last known-good matching frontend and backend commit. In Render, choose **Rollback** from a recent good deployment, or redeploy the earlier exact commit if its artifact aged out. In Vercel, use **Instant Rollback** to the previous good production deployment on Hobby or redeploy a previously verified Git commit. Keep the known-good Gemini configuration, signing key and source of truth for the frontend origin. Recheck health, CORS, an edit-only snapshot operation and the offline example before resuming the demo. Do not move the release branch or force-push to perform a rollback. [Render rollback](https://render.com/docs/rollbacks) · [Vercel rollback](https://vercel.com/docs/instant-rollback)
+Pause both hosts' automatic deploys and record the last known-good matching frontend and backend commit. In Render, choose **Rollback** from a recent good deployment, or redeploy the earlier exact commit if its artifact aged out. In Vercel, use **Instant Rollback** to the previous good production deployment on Hobby or redeploy a previously verified Git commit. Choose a release that includes the backend access guard and retains the same Gemini configuration, signing key, Redis database and frontend origin. Use the offline build if no protected release is available. Recheck health, CORS, an edit-only snapshot operation and the offline example before resuming the demo. Do not move the release branch or force-push to perform a rollback. [Render rollback](https://render.com/docs/rollbacks) · [Vercel rollback](https://vercel.com/docs/instant-rollback)
