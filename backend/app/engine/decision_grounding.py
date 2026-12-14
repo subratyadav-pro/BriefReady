@@ -7,7 +7,7 @@ from ..config.categories import Category
 from ..config.feature_rules import COMMITMENT_PREFIX, FEATURE_CONDITION, functional_decision, standalone_implementation_choice
 from ..schemas.analysis import Evidence, Source
 from ..schemas.extraction import AmbiguityScope, CandidateQuote, RequirementCandidate
-from .ambiguity_detector import NEGATION, TENTATIVE, VAGUE
+from .ambiguity_detector import NEGATION, TENTATIVE, VAGUE, budget_values, deadline_values, integration_choice, numeric_dimension
 from .evidence_validator import decision_passages, enclosing_clause, validate_evidence
 from .source_assertions import independently_stated_capability
 
@@ -70,12 +70,45 @@ def independently_routed_action(statement: str, passages: Sequence[str]) -> str 
     return None
 
 
+def _separate_conflict_scopes(
+    candidate: RequirementCandidate, evidence: Sequence[Evidence], sources: Mapping[str, Source],
+) -> list[RequirementCandidate]:
+    """Separate exact instructions when their documented scopes rule out opposition."""
+    if candidate.category not in (Category.TIMELINE, Category.BUDGET, Category.CONSTRAINTS_INTEGRATIONS):
+        return [candidate]
+    if len(evidence) < 2 or candidate.statement.strip() not in {span.quote.strip() for span in evidence}:
+        return [candidate]
+    grouped: dict[str, list[CandidateQuote]] = {}
+    for span in evidence:
+        text = span.quote.strip()
+        if text != enclosing_clause(sources[span.source_id], span).strip().lstrip("-*• "):
+            return [candidate]
+        if candidate.category == Category.CONSTRAINTS_INTEGRATIONS:
+            choice = integration_choice(text)
+            if not choice:
+                return [candidate]
+            scope = choice[0]
+        else:
+            values = deadline_values(text) if candidate.category == Category.TIMELINE else budget_values(text)
+            scope = numeric_dimension(candidate.category, text)
+            if not values or scope == "policy":
+                return [candidate]
+        citation = CandidateQuote(source_id=span.source_id, quote=span.quote)
+        citation._span = (span.start, span.end)
+        grouped.setdefault(scope, []).append(citation)
+    if len(grouped) == 1:
+        return [candidate]
+    return [candidate.model_copy(update={"statement": spans[0].quote, "evidence": spans,
+                                         "potential_conflict": candidate.potential_conflict if len(spans) > 1 else None})
+            for spans in grouped.values()]
+
+
 def atomic_candidates(
     candidate: RequirementCandidate, evidence: Sequence[Evidence], sources: Mapping[str, Source],
 ) -> list[RequirementCandidate]:
     """Separate an exact combined quote when it contains two distinct actions."""
     if candidate.potential_conflict:
-        return [candidate]
+        return _separate_conflict_scopes(candidate, evidence, sources)
     statement = candidate.statement.strip()
     exact_combined = [span for span in evidence if statement == span.quote.strip()]
     if exact_combined:

@@ -7,7 +7,7 @@ from datetime import date
 from decimal import Decimal
 
 from ..config.categories import Category
-from ..config.feature_rules import FEATURE_CONDITION, OPEN_IMPLEMENTATION, bare_capability
+from ..config.feature_rules import CONDITIONAL_PREFIX, FEATURE_CONDITION, OPEN_IMPLEMENTATION, bare_capability
 from ..schemas.analysis import Evidence, Source, SourceKind
 from ..schemas.extraction import RequirementCandidate
 from .conflict_reconciliation import UNVERIFIED_CONFLICT_WARNING
@@ -57,7 +57,15 @@ MONEY = re.compile(
 CURRENCIES = {"\u20b9": "INR", "\u20ac": "EUR", "\u00a3": "GBP"}
 SCALES = {"k": 1_000, "m": 1_000_000}
 NAMED_MILESTONE = re.compile(r"^(?P<name>[\w /-]{3,90}?)\s+(?:deadline|date)\s*:", re.I)
-FINAL_MILESTONE = re.compile(r"\b(?:final|delivery|launch|go.live)\b", re.I)
+FINAL_MILESTONE = re.compile(r"(?:the )?(?:delivery|launch|go.live|final (?:delivery|acceptance and deployment))", re.I)
+PRIMARY_DATE = re.compile(r"(?:the )?(?:(?:final |project )?(?:delivery )?deadline(?: is)?|(?:deliver|ship|launch|go live)(?: by| on| before)?)?", re.I)
+DURATION = re.compile(r"\b\d+\s+(?:(?:calendar|business)\s+)?(?:days?|weeks?|months?|years?)\b", re.I)
+CONDITION_TAIL = re.compile(r"\b(?:if|unless|provided that|subject to)\b", re.I)
+NAMED_BUDGET = re.compile(r"^(?:the\s+)?(?P<name>[\w -]+?)\s+(?:budget|costs?|charges?|fees?)\b", re.I)
+PRIMARY_BUDGET = re.compile(r"(?:(?:project|total|fixed|overall|development)\s*)+", re.I)
+INTEGRATION_SELECTION = re.compile(
+    r"(?P<role>[\w -]{1,60}?)\s+(?:provider|service|gateway|processor)\s*:\s*(?P<value>[A-Z][\w-]*(?: [A-Z][\w-]*){0,2})[.!]?"
+)
 INSTALLMENT = re.compile(r"^\s*(?:before|after|upon|on)\s+\S", re.I)
 BUDGET_POLICY = re.compile(r"\b(?:excluded from the (?:\w+ )?budget|without written (?:\w+ )?approval)\b", re.I)
 FIXED_DEADLINE_POLICY = re.compile(r"\b(?:final )?(?:delivery |deployment )?deadline is fixed\b", re.I)
@@ -101,21 +109,52 @@ def budget_values(text: str) -> set[tuple[str, Decimal]]:
 
 
 def numeric_dimension(category: Category, text: str) -> str:
-    """Distinguish named schedule events and payment terms from single-value slots."""
+    """Identify the specified event or cost independently of its numeric value."""
     text = text.strip().lstrip("-*• ")
     if category == Category.TIMELINE:
+        text = re.sub(r"^correction:\s*", "", text, flags=re.I)
+        condition = ""
+        if leading := CONDITIONAL_PREFIX.match(text):
+            condition = leading[0].strip(" ,").casefold()
+            text = text[leading.end():]
+        elif trailing := CONDITION_TAIL.search(text):
+            condition = text[trailing.start():].strip(" ,.!?").casefold()
+            text = text[:trailing.start()].rstrip(" ,")
+        def scoped(name: str) -> str:
+            return f"{name} ({condition})" if condition else name
+
         if FIXED_DEADLINE_POLICY.search(text) and not deadline_values(text):
             return "policy"
+        if DURATION.search(text) and not deadline_values(text):
+            return scoped("duration " + " ".join(DURATION.sub("", text).casefold().split()))
         if milestone := NAMED_MILESTONE.match(text):
             name = " ".join(milestone["name"].casefold().split())
-            if not FINAL_MILESTONE.search(name):
-                return name
+            return scoped("primary" if FINAL_MILESTONE.fullmatch(name) else "event " + name)
+        if value := CALENDAR_DATE.search(text):
+            prefix = text[:value.start()].strip(" :,")
+            if not PRIMARY_DATE.fullmatch(prefix):
+                event = CALENDAR_DATE.sub("", text).casefold().strip(" .!?:,")
+                return scoped("event " + " ".join(event.split()))
+        return scoped("primary")
     if category == Category.BUDGET:
         if (amount := MONEY.match(text)) and INSTALLMENT.match(text[amount.end():]):
             return "installment " + " ".join(text[amount.end():].casefold().rstrip(".").split())
-        if BUDGET_POLICY.search(text) and not budget_values(text):
+        if BUDGET_POLICY.search(text) and (not budget_values(text) or "excluded from" in text.casefold()):
             return "policy"
+        if named := NAMED_BUDGET.match(text):
+            name = " ".join(named["name"].casefold().split())
+            if name != "the" and not PRIMARY_BUDGET.fullmatch(name):
+                return "cost " + name
     return "primary"
+
+
+def integration_choice(text: str) -> tuple[str, str] | None:
+    """Return the role and named service only for a direct provider selection."""
+    match = INTEGRATION_SELECTION.fullmatch(text.strip().lstrip("-*• "))
+    if not match or any(pattern.search(text) for pattern in (VAGUE, TENTATIVE, NEGATION, FEATURE_CONDITION)):
+        return None
+    role = " ".join(match["role"].casefold().removeprefix("the ").split())
+    return role, match["value"].casefold()
 
 
 def _value_conflict(values: set, category: Category) -> bool:
@@ -129,13 +168,13 @@ def _value_conflict(values: set, category: Category) -> bool:
 
 def _decision_passages(
     sources: Mapping[str, Source], linked_source_ids: frozenset[str], label: re.Pattern,
-    cited_clauses: set[tuple[str, str]],
+    cited_clauses: set[tuple[str, str]], *, include_scoped: bool = False,
 ):
     for source in sources.values():
         linked = source.source_id in linked_source_ids
         for clause in CLAUSE_BREAK.split(source.text):
             cited = (source.source_id, clause) in cited_clauses
-            if cited or linked or (source.kind == SourceKind.ORIGINAL and label.search(clause)):
+            if cited or linked or (source.kind == SourceKind.ORIGINAL and (include_scoped or label.search(clause))):
                 yield source, clause
 
 
@@ -174,13 +213,16 @@ def assess_ambiguity(
     dimension = numeric_dimension(candidate.category, candidate.statement)
     if candidate.category in (Category.TIMELINE, Category.BUDGET) and dimension != "policy":
         is_timeline = candidate.category == Category.TIMELINE
-        parse = deadline_values if is_timeline else budget_values
+        duration = dimension.startswith("duration ")
+        parse = (lambda text: {match[0].casefold() for match in DURATION.finditer(text)}) if duration else (
+            deadline_values if is_timeline else budget_values
+        )
         label = TIMELINE_LABEL if is_timeline else BUDGET_LABEL
         decision = "deadline" if is_timeline else "budget"
         proposed = parse(candidate.statement)
         cited = set().union(*(parse(clause) for _, clause in clauses))
         # Month/day without a year is insufficient for a calendar commitment.
-        specific_date = not is_timeline or any(value[0] for value in proposed)
+        specific_date = not is_timeline or duration or any(value[0] for value in proposed)
         if not proposed or not cited or not specific_date:
             issues.append(f"A specific {decision} is required.")
         if not is_timeline and any(
@@ -190,7 +232,8 @@ def assess_ambiguity(
             issues.append("Clarify whether the budget is a target, range, or hard cap.")
         values = set()
         corrected = False
-        for source, clause in _decision_passages(sources, linked_source_ids, label, set(clauses)):
+        for source, clause in _decision_passages(sources, linked_source_ids, label, set(clauses),
+                                                include_scoped=dimension != "primary"):
             if numeric_dimension(candidate.category, clause) != dimension:
                 continue
             observed = parse(clause)
@@ -211,10 +254,18 @@ def assess_ambiguity(
             values.update(observed)
         if corrected:
             conflict = False
-        if _value_conflict(values, candidate.category) or (values and not proposed <= values):
+        if (len(values) > 1 if duration else _value_conflict(values, candidate.category)) or (values and not proposed <= values):
             conflict = True
+        if is_timeline and any(FEATURE_CONDITION.search(text) for text in texts):
+            issues.append("The schedule depends on a condition that is still open.")
 
     elif candidate.category not in (Category.TIMELINE, Category.BUDGET):
+        if candidate.category == Category.CONSTRAINTS_INTEGRATIONS and (choice := integration_choice(candidate.statement)):
+            selections = {value for source in sources.values() if source.kind == SourceKind.ORIGINAL
+                          or source.source_id in linked_source_ids for clause in CLAUSE_BREAK.split(source.text)
+                          if (selection := integration_choice(clause)) and selection[0] == choice[0]
+                          for value in (selection[1],)}
+            conflict |= len(selections) > 1
         linked_answers = {
             tuple(source.text.casefold().split())
             for source in sources.values()

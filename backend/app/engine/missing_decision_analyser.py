@@ -12,7 +12,9 @@ from ..config.decision_rules import DECISIONS
 from ..config.feature_rules import PAYMENT_IMPLEMENTATION, functional_decision, standalone_implementation_choice
 from ..schemas.analysis import Clarification, Requirement, RequirementStatus, Source
 from ..schemas.extraction import CandidateBasis, CandidateQuote, RequirementCandidate
-from .ambiguity_detector import ANSWER_RECONCILIATION_REASON, NEGATION, TENTATIVE, deadline_values, numeric_dimension
+from .ambiguity_detector import (
+    ANSWER_RECONCILIATION_REASON, NEGATION, TENTATIVE, deadline_values, integration_choice, numeric_dimension,
+)
 from .decision_grounding import atomic_candidates, implementation_only_warning, independently_routed_action
 from .conflict_reconciliation import instruction
 from .evidence_validator import decision_passages, enclosing_clause, index_sources, validate_evidence
@@ -68,7 +70,7 @@ def infer_project_context(sources: Sequence[Source]) -> ProjectContext:
     return ProjectContext(
         has_user_interface=web or bool(INTERFACE.search(text)),
         has_constraints_or_integrations=bool(DECISIONS["constraints_or_integrations"].cue.search(text) or
-                                             requirement_facet(text)),
+                                             requirement_facet(text) or any(integration_choice(line) for line in text.splitlines())),
         is_commerce=any(
             functional_decision(clause) == "payment_functionality"
             or (COMMERCE.search(clause) and not NEGATION.search(clause) and not TENTATIVE.search(clause))
@@ -166,15 +168,22 @@ def _confirmed_or_unclear(requirements: Sequence[Requirement]) -> Requirement:
 
 def _separate_constraints(requirements: Sequence[Requirement], sources: dict[str, Source]) -> list[Requirement]:
     """Keep grounded quality targets and prerequisites out of a combined tech decision."""
-    conventional = [item for item in requirements if item.facet is None]
+    conventional = []
+    providers: dict[str, list[Requirement]] = defaultdict(list)
     facets: dict[str, list[Requirement]] = defaultdict(list)
     for item in requirements:
         if item.facet:
             facets[_normalise(item.requirement)].append(item)
-    if not facets:
-        return [_confirmed_or_unclear(conventional)]
+        elif choice := integration_choice(item.requirement):
+            providers[choice[0]].append(item)
+        else:
+            conventional.append(item)
 
     result = [_confirmed_or_unclear(conventional)] if conventional else []
+    for role, entries in sorted(providers.items()):
+        choice = _confirmed_or_unclear(entries)
+        digest = sha256(role.encode("utf-8")).hexdigest()[:24]
+        result.append(choice.model_copy(update={"id": f"extracted:constraints_integrations:provider-{digest}"}))
     source_order = {identifier: index for index, identifier in enumerate(sources)}
     ordered = sorted(facets.items(), key=lambda group: min(
         (source_order[span.source_id], span.start, group[0]) for item in group[1] for span in item.evidence
@@ -247,6 +256,11 @@ def analyse_missing_decisions(
             if decision in slots[category]:
                 candidate = candidate.model_copy(update={"category": category})
                 action = decision
+        elif (integration_choice(candidate.statement) and any(
+            candidate.statement.strip() == text.lstrip("-*• ") for text in cited
+        ) and slots[Category.CONSTRAINTS_INTEGRATIONS]):
+            candidate = candidate.model_copy(update={"category": Category.CONSTRAINTS_INTEGRATIONS})
+            action = "constraints_or_integrations"
         available = slots[candidate.category]
         if not available:
             skipped["inapplicable"] += 1
@@ -269,6 +283,9 @@ def analyse_missing_decisions(
             identifier = f"{SLOT_PREFIX}{key}"
         else:
             stable_key = _candidate_key(candidate)
+            scope = numeric_dimension(candidate.category, candidate.statement)
+            if scope not in ("primary", "policy"):
+                stable_key = scope
             digest = sha256(stable_key.encode("utf-8")).hexdigest()[:24]
             identifier = f"extracted:{candidate.category.value}:{digest}"
         if implementation_only_warning(candidate, key, cited, passages):

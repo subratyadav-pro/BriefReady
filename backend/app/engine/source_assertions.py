@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from ..config.decision_rules import CONTENT_MATERIAL
 from ..config.categories import Category
 from ..config.feature_rules import FEATURE_CONDITION, MOBILE_DELIVERABLE, PAYMENT_ASSERTION, feature_directive
-from .ambiguity_detector import CALENDAR_DATE, NEGATION, TENTATIVE, deadline_values
+from .ambiguity_detector import CALENDAR_DATE, NEGATION, TENTATIVE, deadline_values, numeric_dimension
 from .evidence_validator import CLAUSE_BREAK
 
 CONTENT_ACTOR = r"(?:(?:the |our )?(?:client|customer|owner|developer|team|marketing team)|I|we)\b"
@@ -20,8 +20,10 @@ NAVIGATION_LIST = re.compile(
 )
 NON_DESTINATIONS = re.compile(r"\b(?:labels? only|headings?|anchors?|same page|scroll|external|examples?|placeholders?|tabs? only)\b", re.I)
 DECISION_SUMMARY = re.compile(
-    r"^there (?:are|remain) no (?:pending|open|outstanding) decisions"
-    r"(?: (?:in|within) (?:the )?(?:agreed |approved )?(?:project )?scope)?[.!]?$", re.I,
+    r"^(?:there (?:are|remain) no (?:pending|open|outstanding) decisions"
+    r"(?: (?:in|within) (?:the )?(?:agreed |approved )?(?:project )?scope)?|"
+    r"all (?:requirements|decisions)\b[^.!?;]{0,180}\b(?:stated|listed|described) above "
+    r"(?:are|have been) approved(?: by [\w -]{1,65})?)[.!]?$", re.I,
 )
 
 
@@ -70,9 +72,11 @@ def corroborated_decision(statement: str, passages: Sequence[str]) -> tuple[Cate
         return Category.DELIVERABLES, "required_pages"
     if re.match(r"^(?:the )?(?:first release (?:covers|includes|is limited to)|project includes|scope (?:includes|is limited to))\b", text, re.I):
         return Category.OBJECTIVE_SCOPE, "scope"
-    if explicit_source_assertion("delivery_deadline", text) or (deadline_values(text) and re.match(
-        r"^(?:the )?final (?:delivery|deployment|acceptance and deployment) deadline\s*:", text, re.I,
-    )):
+    if numeric_dimension(Category.TIMELINE, text) == "primary" and (
+        explicit_source_assertion("delivery_deadline", text) or (deadline_values(text) and re.match(
+            r"^(?:the )?final (?:delivery|acceptance and deployment) deadline\s*:", text, re.I,
+        ))
+    ):
         return Category.TIMELINE, "delivery_deadline"
     if explicit_source_assertion("content_owner", text):
         return Category.RESPONSIBILITIES_CONTENT, "content_owner"

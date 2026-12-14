@@ -12,6 +12,7 @@ from ..schemas.analysis import (
 )
 from .ambiguity_detector import (
     ANSWER_RECONCILIATION_REASON, CALENDAR_DATE, CONTRADICTION_REASON, MONEY, budget_values, deadline_values,
+    integration_choice, numeric_dimension,
 )
 from .conflict_reconciliation import UNVERIFIED_CONFLICT_WARNING, instruction, verified_instruction
 from .evidence_validator import enclosing_clause, index_sources
@@ -68,6 +69,19 @@ def conflict_options(requirement: Requirement, sources: Mapping[str, Source]) ->
             first_provider, second_provider = (payment_provider_choice(span.quote) for span in (first, second))
             if first_provider and second_provider and first_provider != second_provider:
                 return first, second
+        if plain and requirement.category in (Category.TIMELINE, Category.BUDGET):
+            left, right = (numeric_dimension(requirement.category, span.quote) for span in (first, second))
+            if left == right and left != "policy":
+                parse = deadline_values if requirement.category == Category.TIMELINE else budget_values
+                one, two = (parse(span.quote) for span in (first, second))
+                if len(one) == len(two) == 1 and one != two and (
+                    requirement.category == Category.BUDGET or all(value[0] for value in one | two)
+                ):
+                    return first, second
+        if requirement.category == Category.CONSTRAINTS_INTEGRATIONS:
+            left, right = (integration_choice(span.quote) for span in (first, second))
+            if left and right and left[0] == right[0] and left[1] != right[1]:
+                return first, second
         left, right = (verified_instruction(sources[span.source_id], span) for span in (first, second))
         if left and right and left.scope == right.scope and left.negative != right.negative:
             return first, second
@@ -101,6 +115,10 @@ def _question_text(requirement: Requirement, options: tuple[Evidence, Evidence] 
         if pair and all(len(quote) <= 180 for quote in pair):
             first, second = (" ".join(quote.split()) for quote in pair)
             return f'We found two conflicting instructions. “{first}” and “{second}” both appear in what you shared. Which should we follow?'
+    if conflict and options and (requirement.id.startswith("extracted:") or requirement.category == Category.CONSTRAINTS_INTEGRATIONS):
+        first, second = (" ".join(span.quote.split()) for span in options)
+        if max(len(first), len(second)) <= 180:
+            return f'Which instruction should we follow? “{first}” or “{second}”'
     if UNVERIFIED_CONFLICT_WARNING in requirement.reason and len(quotes) == 1 and len(quotes[0]) <= 180:
         excerpt = " ".join(quotes[0].split())
         return f'You wrote “{excerpt}” Should we follow that instruction or change it?'
