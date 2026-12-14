@@ -4,11 +4,38 @@ import re
 from collections.abc import Sequence
 
 from ..config.decision_rules import CONTENT_MATERIAL
+from ..config.categories import Category
 from ..config.feature_rules import FEATURE_CONDITION, MOBILE_DELIVERABLE, PAYMENT_ASSERTION, feature_directive
 from .ambiguity_detector import CALENDAR_DATE, NEGATION, TENTATIVE, deadline_values
 from .evidence_validator import CLAUSE_BREAK
 
 CONTENT_ACTOR = r"(?:(?:the |our )?(?:client|customer|owner|developer|team|marketing team)|I|we)\b"
+PAGE_LIST = re.compile(
+    r"\b(?:page list|site map|sitemap|required pages|pages (?:are|include|must include|remain|tbd)|"
+    r"include [^.!?;]{1,100}\bpages?|(?:home|contact|about) page)\b", re.I,
+)
+NAVIGATION_LIST = re.compile(
+    r"^(?:a |the )?(?:main |primary )?navigation (?:bar|menu) "
+    r"(?:containing|must contain|must include|includes|must link to|links to)\s+(?P<destinations>[^.!?;]+)[.!]?\s*$", re.I,
+)
+NON_DESTINATIONS = re.compile(r"\b(?:labels? only|headings?|anchors?|same page|scroll|external|examples?|placeholders?|tabs? only)\b", re.I)
+DECISION_SUMMARY = re.compile(
+    r"^there (?:are|remain) no (?:pending|open|outstanding) decisions"
+    r"(?: (?:in|within) (?:the )?(?:agreed |approved )?(?:project )?scope)?[.!]?$", re.I,
+)
+
+
+def required_pages_evidence(text: str) -> bool:
+    """Recognize an explicit page decision or a committed list of site destinations."""
+    return bool(not NON_DESTINATIONS.search(text) and (PAGE_LIST.search(text) or navigation_destinations(text)))
+
+
+def navigation_destinations(text: str) -> bool:
+    match = NAVIGATION_LIST.fullmatch(text.strip().lstrip("-*• "))
+    if not match or NON_DESTINATIONS.search(match["destinations"]):
+        return False
+    labels = re.split(r"\s*,\s*(?:and\s+)?|\s+and\s+", match["destinations"])
+    return len(labels) >= 2 and all(label[:1].isupper() and re.fullmatch(r"[\w '&/-]{1,40}", label) for label in labels)
 
 ASSERTIONS = {
     "deliverables": re.compile(
@@ -30,6 +57,30 @@ ASSERTIONS = {
         rf"{CONTENT_MATERIAL}\s+(?:will|must) be (?:provided|supplied|written) by\s+{CONTENT_ACTOR})", re.I,
     ),
 }
+
+
+def corroborated_decision(statement: str, passages: Sequence[str]) -> tuple[Category, str] | None:
+    """Route only a complete cited assertion, preserving its exact wording and flags."""
+    text = statement.strip().lstrip("-*• ")
+    if not any(text == passage.strip().lstrip("-*• ") for passage in passages):
+        return None
+    if required_pages_evidence(text) and (navigation_destinations(text) or re.match(
+        r"^(?:(?:do not )?include|(?:the )?(?:required pages|page list|site map)|(?:the )?(?:website|site) must include)\b", text, re.I,
+    )):
+        return Category.DELIVERABLES, "required_pages"
+    if re.match(r"^(?:the )?(?:first release (?:covers|includes|is limited to)|project includes|scope (?:includes|is limited to))\b", text, re.I):
+        return Category.OBJECTIVE_SCOPE, "scope"
+    if explicit_source_assertion("delivery_deadline", text) or (deadline_values(text) and re.match(
+        r"^(?:the )?final (?:delivery|deployment|acceptance and deployment) deadline\s*:", text, re.I,
+    )):
+        return Category.TIMELINE, "delivery_deadline"
+    if explicit_source_assertion("content_owner", text):
+        return Category.RESPONSIBILITIES_CONTENT, "content_owner"
+    if re.match(r"^(?:the )?(?:(?:acceptance test passes when|project will be accepted when)\b|acceptance criteria\s*:)", text, re.I) and re.search(r"\d", text):
+        return Category.ACCEPTANCE_CRITERIA, "acceptance_criteria"
+    if re.fullmatch(r"(?i:(?:the )?(?:payment|checkout) (?:gateway|provider|processor))\s*:\s*[A-Z][\w-]*(?: [A-Z][\w-]*){0,2}[.!]?", text):
+        return Category.CONSTRAINTS_INTEGRATIONS, "payment_provider"
+    return None
 
 
 def explicit_source_assertion(key: str, passage: str) -> bool:

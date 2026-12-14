@@ -21,7 +21,9 @@ from .requirement_classifier import (
     DIRECT_SUPPORT_REASON, classify_candidate, classify_missing_decision,
 )
 from .requirement_metadata import requirement_facet
-from .source_assertions import equivalent_deliverable, explicit_source_assertion
+from .source_assertions import (
+    DECISION_SUMMARY, corroborated_decision, equivalent_deliverable, explicit_source_assertion, required_pages_evidence,
+)
 
 WEB_PROJECT = re.compile(r"\b(?:website|web site|web page|portfolio|landing page|online store|e[- ]commerce)\b", re.I)
 INTERFACE = re.compile(r"\b(?:dashboard|portal|user interface|mobile app(?:lication)?|web app|admin panel)\b", re.I)
@@ -91,7 +93,10 @@ def _slot(candidate: RequirementCandidate, slots: tuple[str, ...], passages: Seq
     if numeric_dimension(candidate.category, candidate.statement) != "primary":
         return None
     ordered = SPECIFIC_FIRST.get(candidate.category, slots)
-    supported = [key for key in ordered if key in slots and any(DECISIONS[key].cue.search(text) for text in passages)]
+    supported = [key for key in ordered if key in slots and any(
+        required_pages_evidence(text) if key == "required_pages" else DECISIONS[key].cue.search(text)
+        for text in passages
+    )]
     return next((key for key in supported if DECISIONS[key].cue.search(candidate.statement)),
                 supported[0] if len(supported) == 1 else None)
 
@@ -117,7 +122,7 @@ def _mentions(sources: Sequence[Source], key: str, sibling_slots: tuple[str, ...
             if key == "constraints_or_integrations" and requirement_facet(clause):
                 yield CandidateQuote(source_id=source.source_id, quote=clause)
                 continue
-            if not DECISIONS[key].cue.search(clause):
+            if not (required_pages_evidence(clause) if key == "required_pages" else DECISIONS[key].cue.search(clause)):
                 continue
             if key == "delivery_deadline" and numeric_dimension(Category.TIMELINE, clause) != "primary":
                 continue
@@ -211,6 +216,11 @@ def analyse_missing_decisions(
             grounded_candidates.append((atomic, evidence if atomic is candidate else validate_evidence(atomic.evidence, source_index)))
 
     for candidate, evidence in grounded_candidates:
+        if DECISION_SUMMARY.fullmatch(candidate.statement.strip()) and any(
+            span.quote.strip() == candidate.statement.strip() for span in evidence
+        ):
+            skipped["decision_summary"] += 1
+            continue
         clauses = [(span, enclosing_clause(source_index[span.source_id], span).strip()) for span in evidence]
         cited = [text for _, text in clauses]
         action = independently_routed_action(candidate.statement, cited)
@@ -232,6 +242,11 @@ def analyse_missing_decisions(
             standalone_implementation_choice(text) for _, text in clauses
         ):
             candidate = candidate.model_copy(update={"category": Category.CONSTRAINTS_INTEGRATIONS})
+        if routed := corroborated_decision(candidate.statement, cited):
+            category, decision = routed
+            if decision in slots[category]:
+                candidate = candidate.model_copy(update={"category": category})
+                action = decision
         available = slots[candidate.category]
         if not available:
             skipped["inapplicable"] += 1
