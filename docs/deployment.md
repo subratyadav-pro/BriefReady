@@ -95,7 +95,7 @@ In the browser Network panel, record the status, response error code and `X-Requ
 | `ai_quota_exhausted` or `rate_limited` | Daily quota and temporary throttling have separate responses. Check the Free-tier limits in AI Studio. |
 | `provider_configuration_error` | Verify the configured Gemini model, API key restrictions and project access in the hosting and Google dashboards. |
 | `provider_invalid_output` | Check the log stage. `output_limit`, `schema`, `references` and `evidence` identify different failure points. |
-| `provider_unavailable` or `provider_timeout` | Check the provider status and the logged upstream status. |
+| `provider_unavailable` or `provider_timeout` | Check the provider status and the logged upstream status. Upstream HTTP 503 is returned as HTTP 503 with a sanitized message and a valid retry hint when present. |
 | `quota_unavailable` | Verify Upstash REST connectivity. BriefReady stops before dispatching a provider request when quota storage is unavailable. |
 
 Fetch `/api/health` and post an empty JSON object to the two API endpoints to verify startup and anonymous input validation without calling the provider. An HTTP 422 confirms validation ran. These probes alone cannot verify Gemini credentials or successful Redis reservations.
