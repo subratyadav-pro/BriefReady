@@ -19,7 +19,7 @@ from ..services.analysis_service import COVERAGE_WARNING, INCOMPLETE_WARNING, Un
 from ..services.llm_provider import (
     InvalidProviderOutput, LLMProvider, ProviderConfigurationError, ProviderError, ProviderPayloadTooLarge,
     ProviderQuotaExhausted, ProviderRateLimited,
-    ProviderRefused, ProviderRequestRejected, ProviderTimeout,
+    ProviderRefused, ProviderRequestRejected, ProviderTimeout, ProviderUnavailable,
 )
 from ..services.refinement_service import refine_analysis
 from ..services.snapshot_integrity import SnapshotIntegrityError, SnapshotSigner
@@ -79,6 +79,9 @@ class LimitedBodyRoute(APIRoute):
                 return error_response(503, {"X-Request-ID": request.state.request_id})
             except ProviderError as exc:
                 status, detail = PROVIDER_FAILURES.get(type(exc), (502, None))
+                if isinstance(exc, ProviderUnavailable) and exc.upstream_status == 503:
+                    status = 503
+                    detail = ("provider_unavailable", "Live AI is temporarily unavailable. Try again later.")
                 logger.warning(
                     "Provider failure operation=%s kind=%s stage=%s upstream_status=%s request_id=%s",
                     self.name, type(exc).__name__,
