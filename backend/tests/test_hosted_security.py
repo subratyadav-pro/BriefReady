@@ -1,7 +1,6 @@
 import asyncio
 import json
 from collections import defaultdict
-from hashlib import sha256
 
 import httpx
 import pytest
@@ -13,13 +12,7 @@ from app.config.settings import Settings
 from app.main import app
 
 
-CODE_ONE = "synthetic-demo-access-one" * 2
-CODE_TWO = "synthetic-demo-access-two" * 2
 ORIGIN = "https://synthetic-demo.upstash.io"
-
-
-def auth(code):
-    return {"Authorization": f"Bearer {code}"}
 
 
 class SharedRestStore:
@@ -46,6 +39,9 @@ class SharedRestStore:
                 return httpx.Response(503, json={"error": "synthetic-quota-token"})
             delay = max((window for key, window, limit in zip(keys, windows, limits, strict=True)
                          if self.counts[key] >= limit), default=0)
+            if delay and any(window == 86_400 and self.counts[key] >= limit
+                             for key, window, limit in zip(keys, windows, limits, strict=True)):
+                delay = -delay
             if not delay:
                 for key in keys:
                     self.counts[key] += 1
@@ -58,7 +54,6 @@ def hosted(monkeypatch):
         _env_file=None, briefready_env="production", allowed_origins="https://briefready.example.org",
         llm_provider="gemini", gemini_api_key="synthetic-provider-value", llm_max_attempts=1,
         snapshot_signing_key="synthetic-signing-value-for-production-tests",
-        access_code_sha256=",".join(sha256(code.encode()).hexdigest() for code in (CODE_ONE, CODE_TWO)),
         upstash_redis_rest_url=ORIGIN, upstash_redis_rest_token="synthetic-quota-token",
         rate_limit_client_per_minute=8, rate_limit_provider_per_minute=4, rate_limit_provider_per_day=4,
     )
@@ -83,66 +78,54 @@ def hosted(monkeypatch):
     return settings, store, called
 
 
-def test_unapproved_direct_requests_never_reach_store_or_provider(hosted):
-    _, store, called = hosted
-
-    async def run():
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://backend.example.org") as client:
-            assert (await client.get("/api/health")).status_code == 200
-            for route, data in [("analyze", {"request_text": "Build a portfolio website."}), ("refine", {})]:
-                response = await client.post(f"/api/{route}", json=data, headers={"Origin": "https://briefready.example.org"})
-                assert response.status_code == 401
-                assert response.json()["error"]["code"] == "access_code_required"
-            response = await client.post("/api/analyze", json={"request_text": "Build a portfolio website."},
-                                         headers=auth("x" * 48) | {"X-Forwarded-For": "203.0.113.50"})
-            assert response.status_code == 401
-
-    asyncio.run(run())
-    assert not store.commands and not called
-
-
 def test_shared_admission_and_provider_limits_survive_restart_and_concurrent_clients(hosted, monkeypatch):
     _, store, called = hosted
 
     async def run():
+        monkeypatch.setenv("RENDER", "true")
         body = {"request_text": "Build a portfolio website."}
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://backend.example.org") as client:
-            response = await client.post("/api/analyze", json=body, headers=auth(CODE_ONE))
+            response = await client.post("/api/analyze", json=body)
             assert response.status_code == 200
             snapshot = response.json()
             monkeypatch.setattr(routes, "request_limits", RequestLimits())
             edits = [{"requirement_id": "decision:deliverables", "review_status": "verified"}]
-            assert (await client.post("/api/refine", json={"previous": snapshot, "edits": edits})).status_code == 401
-            refined = await client.post("/api/refine", json={"previous": snapshot, "edits": edits}, headers=auth(CODE_ONE))
+            refined = await client.post("/api/refine", json={"previous": snapshot, "edits": edits})
             assert refined.status_code == 200 and refined.json()["revision"] == 2
             responses = await asyncio.gather(*(
                 client.post("/api/analyze", json={"request_text": f"{body['request_text']} Run {n}."},
-                            headers=auth(CODE_ONE if n % 2 else CODE_TWO)) for n in range(6)
+                            headers={"X-Forwarded-For": f"203.0.113.{n + 1}"}) for n in range(6)
             ))
             assert sorted(response.status_code for response in responses) == [200] * 3 + [429] * 3
+            for denied in (result for result in responses if result.status_code == 429):
+                assert denied.json()["error"]["code"] == "ai_quota_exhausted"
+                assert denied.headers["Retry-After"] == "86400"
+            assert refined.json()["analysis_id"] == snapshot["analysis_id"]
 
     asyncio.run(run())
     assert len(called) == 4
     assert store.counts["briefready:{v1-quota}:provider:day"] == 4
 
 
-def test_one_code_cannot_reset_its_quota_with_a_spoofed_client_ip(hosted, monkeypatch):
+def test_render_client_cannot_reset_quota_by_spoofing_forwarded_prefix(hosted, monkeypatch):
     settings, store, called = hosted
     settings.rate_limit_client_per_minute = 1
+    monkeypatch.setenv("RENDER", "true")
 
     async def run():
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://backend.example.org") as client:
             body = {"request_text": "Build a portfolio website."}
-            assert (await client.post("/api/analyze", json=body, headers=auth(CODE_ONE))).status_code == 200
+            assert (await client.post("/api/analyze", json=body, headers={"X-Forwarded-For": "203.0.113.10"})).status_code == 200
             monkeypatch.setattr(routes, "request_limits", RequestLimits())
-            failed = await client.post("/api/analyze", json=body, headers=auth(CODE_ONE) | {"X-Forwarded-For": "192.0.2.15"})
+            failed = await client.post("/api/analyze", json=body, headers={"X-Forwarded-For": "192.0.2.15, 203.0.113.10"})
             assert failed.status_code == 429
-            assert (await client.post("/api/analyze", json=body, headers=auth(CODE_TWO))).status_code == 200
+            assert failed.json()["error"]["code"] == "client_rate_limited"
+            assert (await client.post("/api/analyze", json=body, headers={"X-Forwarded-For": "203.0.113.11"})).status_code == 200
 
     asyncio.run(run())
     assert len(called) == 2
     assert len([key for key in store.counts if ":client:" in key]) == 2
-    assert not any(CODE_ONE in key or CODE_TWO in key for key in store.counts)
+    assert not any("203.0.113." in key for key in store.counts)
 
 
 def test_quota_storage_failure_is_sanitized_and_fails_closed(hosted):
@@ -151,9 +134,9 @@ def test_quota_storage_failure_is_sanitized_and_fails_closed(hosted):
 
     async def run():
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://backend.example.org") as client:
-            response = await client.post("/api/analyze", json={"request_text": "Build a portfolio website."}, headers=auth(CODE_ONE))
+            response = await client.post("/api/analyze", json={"request_text": "Build a portfolio website."})
             assert response.status_code == 503 and response.json()["error"]["code"] == "quota_unavailable"
-            for secret in (CODE_ONE, "synthetic-provider-value", "synthetic-quota-token", ORIGIN):
+            for secret in ("synthetic-provider-value", "synthetic-quota-token", ORIGIN):
                 assert secret not in response.text
 
     asyncio.run(run())

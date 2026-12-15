@@ -64,7 +64,7 @@ def test_per_client_limit_covers_both_endpoints_and_ignores_spoofed_headers(cont
             assert (await http.post("/api/refine", json=payload)).status_code == 200
             response = await analyze(http, headers={"X-Forwarded-For": "203.0.113.12"})
             assert response.status_code == 429
-            assert response.json()["error"]["code"] == "local_rate_limited"
+            assert response.json()["error"]["code"] == "client_rate_limited"
             assert response.headers["Retry-After"] == "60"
             assert (await http.get("/api/health")).status_code == 200
             assert (await analyze(other)).status_code == 200
@@ -97,7 +97,7 @@ def test_provider_budget_counts_repairs_and_keeps_local_refinement_available(con
             provider.output = 'invalid JSON'
             response = await analyze(other)
             assert response.status_code == 429
-            assert response.json()["error"]["code"] == "local_rate_limited"
+            assert response.json()["error"]["code"] == "ai_quota_exhausted"
             assert response.headers["Retry-After"] == "86400"
             assert provider.calls == 2
             deadline = next(item for item in snapshot["requirements"] if item["id"].endswith(":delivery_deadline"))
@@ -128,13 +128,13 @@ def test_inflight_duplicate_and_parallel_provider_budget_are_atomic(controls):
                 assert duplicate.status_code == parallel.status_code == 429
                 assert duplicate.json()["error"]["code"] == "duplicate_submission"
                 assert duplicate.headers["Retry-After"] == "1"
-                assert parallel.json()["error"]["code"] == "local_rate_limited"
+                assert parallel.json()["error"]["code"] == "ai_rate_limited"
                 assert provider.calls == 1
             finally:
                 provider.release.set()
                 result = await first
             assert result.status_code == 200
-            assert (await analyze(http)).json()["error"]["code"] == "local_rate_limited"
+            assert (await analyze(http)).json()["error"]["code"] == "ai_rate_limited"
 
     asyncio.run(scenario())
 
