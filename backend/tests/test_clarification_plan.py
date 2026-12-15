@@ -134,7 +134,10 @@ def test_history_rejects_invalid_references_and_enforces_session_limit():
     unknown = valid.model_copy(update={"requirement_id": "unknown"})
     with pytest.raises(ValueError, match="current requirement"):
         history.record([unknown], requirements=result.requirements, questions=questions)
-    full = history.record([valid] * MAX_ANSWERS, requirements=result.requirements, questions=questions)
+    duplicate = history.record([valid, valid], requirements=result.requirements, questions=questions)
+    assert len(duplicate.answers) == 1
+    distinct = [valid.model_copy(update={"answer": f"Option {index}."}) for index in range(MAX_ANSWERS)]
+    full = history.record(distinct, requirements=result.requirements, questions=questions)
     assert len(full.answers) == MAX_ANSWERS
     assert len({answer.id for answer in full.answers}) == MAX_ANSWERS
     with pytest.raises(ValueError, match="session answer limit"):

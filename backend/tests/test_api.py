@@ -323,6 +323,128 @@ def test_edit_only_rebuilds_output_without_provider(offline_provider):
     assert len(offline_provider.calls) == 1
 
 
+def test_deterministic_batch_preserves_history_and_outputs_during_provider_outage(offline_provider):
+    first = analyze("Build a portfolio website. Deliver ASAP. Budget TBD. Database is undecided.")
+    offline_provider.error = ProviderUnavailable("Synthetic outage.")
+    replies = {
+        "decision:delivery_deadline": "Deliver by 26 February 2027. Keep the current scope unchanged.",
+        "decision:budget": "The project budget is INR 25,000.",
+        "decision:constraints_or_integrations": "Use PostgreSQL.",
+        "decision:responsibility_owner": "The library team will own the project and give final approval.",
+    }
+    questions = {q.requirement_id: q.id for q in first.questions}
+    answers = [{"requirement_id": k, "question_id": questions[k], "answer": v} for k, v in replies.items()]
+    second = snapshot(refine(first, answers=answers))
+    assert len(offline_provider.calls) == 1
+    assert second.analysis_id == first.analysis_id and second.revision == 2
+    assert second.sources[0] == first.sources[0]
+    assert [entry.answer for entry in second.clarifications] == list(replies.values())
+    before = {r.id: r for r in first.requirements}
+    after = {r.id: r for r in second.requirements}
+    assert after.keys() == before.keys()
+    assert all(after[k] == old for k, old in before.items() if k not in replies)
+    sources = {source.source_id: source.text for source in second.sources}
+    for key in replies:
+        assert after[key].status == "confirmed"
+        assert all(sources[e.source_id][e.start:e.end] == e.quote for e in after[key].evidence)
+        assert after[key].requirement in second.brief
+    assert after["decision:delivery_deadline"].evidence[0].quote == "Deliver by 26 February 2027."
+    assert second.readiness.resolved_categories > first.readiness.resolved_categories
+    assert all(q.requirement_id not in replies for q in second.questions)
+    assert second.checklist == first.checklist
+    # A second signed refinement verifies the revised signature and duplicate prevention.
+    repeated = snapshot(refine(second, answers=[{
+        "requirement_id": "decision:budget", "answer": replies["decision:budget"],
+    }]))
+    assert repeated.revision == 3 and repeated.sources == second.sources
+    assert repeated.clarifications == second.clarifications
+    assert len(offline_provider.calls) == 1
+
+
+@pytest.mark.parametrize(("key", "reply"), [
+    ("delivery_deadline", "Deliver by 30 February 2027."),
+    ("delivery_deadline", "Deliver by 04/05/2027."),
+    ("delivery_deadline", "Deliver by 26 February 2027 if the board approves."),
+    ("budget", "25,000"),
+    ("budget", "INR 25,000 or USD 1,000."),
+    ("responsibility_owner", "Someone will own the project."),
+    ("constraints_or_integrations", "Use PostgreSQL or SQLite."),
+    ("constraints_or_integrations", "Use FastAPI for the backend."),
+    ("responsibility_owner", "No."),
+])
+def test_ambiguous_invalid_or_wrong_scope_answers_reach_existing_ai_pipeline(offline_provider, key, reply):
+    first = analyze("Build a portfolio website. Deliver ASAP. Budget TBD. Database is undecided.")
+    offline_provider.error = ProviderUnavailable("Synthetic outage.")
+    identifier = f"decision:{key}"
+    question = next(q for q in first.questions if q.requirement_id == identifier)
+    failed = refine(first, answers=[{
+        "requirement_id": identifier, "question_id": question.id, "answer": reply,
+    }])
+    assert failed.status_code == 502
+    assert failed.json()["error"]["code"] == "provider_unavailable"
+    assert len(offline_provider.calls) == 2
+
+
+def test_explicit_backend_framework_is_resolved_without_provider(offline_provider):
+    first = analyze("Build a portfolio website. The backend framework is undecided.")
+    item = next(r for r in first.requirements if r.id == "decision:constraints_or_integrations")
+    question = next(q for q in first.questions if q.requirement_id == item.id)
+    second = snapshot(refine(first, answers=[{
+        "requirement_id": item.id, "question_id": question.id, "answer": "Use FastAPI for the backend.",
+    }]))
+    assert next(r for r in second.requirements if r.id == item.id).status == "confirmed"
+    assert len(offline_provider.calls) == 1
+
+
+def test_named_owner_resolves_an_explicitly_open_ownership_question(offline_provider):
+    first = analyze("Build a portfolio website. The project owner is still undecided.")
+    identifier = "decision:responsibility_owner"
+    question = next(q for q in first.questions if q.requirement_id == identifier)
+    answer = "The library team is the project owner."
+    result = snapshot(refine(first, answers=[{
+        "requirement_id": identifier, "question_id": question.id, "answer": answer,
+    }]))
+    chosen = next(row for row in result.requirements if row.id == identifier)
+    assert chosen.requirement == answer and chosen.status == "confirmed"
+    assert len(offline_provider.calls) == 1
+
+
+def test_scoped_confirmation_keeps_original_words_and_new_answer(offline_provider):
+    from app.schemas.analysis import RequirementStatus
+    from app.engine.clarification_history import ClarificationHistory
+    from app.engine.conflict_reconciliation import UNVERIFIED_CONFLICT_WARNING
+    from app.engine.missing_decision_analyser import DecisionAnalysis, category_rules, infer_project_context
+    from app.services.analysis_service import assemble_analysis
+    from app.services.snapshot_integrity import SnapshotSigner
+
+    first = analyze("Build a portfolio website. Must have: Export incident reports.")
+    target = next(item for item in first.requirements if "Export incident reports" in item.requirement)
+    source = first.sources[0]
+    requirements = tuple(
+        item.model_copy(update={
+            "status": RequirementStatus.UNCLEAR, "reason": UNVERIFIED_CONFLICT_WARNING,
+            "requirement": item.evidence[0].quote,
+        }) if item.id == target.id else item for item in first.requirements
+    )
+    prior = SnapshotSigner(app.dependency_overrides[get_settings]()).sign(assemble_analysis(
+        ClarificationHistory((source,)),
+        DecisionAnalysis(requirements, category_rules(infer_project_context((source,)))),
+        analysis_id=first.analysis_id, revision=1,
+    ))
+    question = next(q for q in prior.questions if q.requirement_id == target.id)
+    assert question.text.endswith("Should we follow that instruction or change it?")
+    revised = snapshot(refine(prior, answers=[{
+        "requirement_id": target.id, "question_id": question.id, "answer": "Yes, follow that instruction.",
+    }]))
+    result = next(item for item in revised.requirements if item.id == target.id)
+    assert result.status == "confirmed"
+    assert [(e.source_id, e.quote) for e in result.evidence] == [
+        (source.source_id, result.requirement),
+        (revised.sources[-1].source_id, "Yes, follow that instruction."),
+    ]
+    assert len(offline_provider.calls) == 1
+
+
 def test_analysis_isolates_an_unverifiable_conflict_without_hiding_the_gap(monkeypatch, offline_provider):
     source = "Build a shop dashboard. Registration is required, but guest checkout is needed. Budget around ₹30,000."
 
@@ -869,7 +991,7 @@ def test_gemini_refine_failure_retry_and_config(monkeypatch, caplog, upstream, s
     first = analyze("Build a portfolio website. Deliver ASAP. PRIVATE CLIENT TEXT")
     original = first.model_dump_json()
     answers = [{"requirement_id": "decision:delivery_deadline",
-                "answer": "Deliver by 2027-01-15. Keep the scope unchanged."}]
+                "answer": "Deliver by 2027-01-15. The approval process depends on the board."}]
     failed = refine(first, answers=answers)
     assert (failed.status_code, failed.json()["error"]["code"]) == (status, code)
     assert failed.headers.get("Retry-After") == ("31" if upstream in (429, 503) else None)
