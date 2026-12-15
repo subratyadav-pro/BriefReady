@@ -13,7 +13,8 @@ from ..config.feature_rules import PAYMENT_IMPLEMENTATION, functional_decision, 
 from ..schemas.analysis import Clarification, Requirement, RequirementStatus, Source
 from ..schemas.extraction import CandidateBasis, CandidateQuote, RequirementCandidate
 from .ambiguity_detector import (
-    ANSWER_RECONCILIATION_REASON, NEGATION, TENTATIVE, deadline_values, integration_choice, numeric_dimension,
+    ANSWER_RECONCILIATION_REASON, NEGATION, TENTATIVE, database_selection, deadline_values, integration_choice,
+    numeric_dimension,
 )
 from .decision_grounding import atomic_candidates, implementation_only_warning, independently_routed_action
 from .conflict_reconciliation import instruction
@@ -129,7 +130,7 @@ def _mentions(sources: Sequence[Source], key: str, sibling_slots: tuple[str, ...
                     if primary == key:
                         yield CandidateQuote(source_id=source.source_id, quote=clause)
                     continue
-            if key == "constraints_or_integrations" and requirement_facet(clause):
+            if key == "constraints_or_integrations" and (requirement_facet(clause) or database_selection(clause)):
                 yield CandidateQuote(source_id=source.source_id, quote=clause)
                 continue
             if not (required_pages_evidence(clause) if key == "required_pages" else DECISIONS[key].cue.search(clause)):
@@ -374,6 +375,15 @@ def analyse_missing_decisions(
             if identifier in grouped:
                 matched = grouped.pop(identifier)
                 if key == "constraints_or_integrations":
+                    cited = {(span.source_id, span.quote) for item in matched for span in item.evidence}
+                    for citation in _mentions(sources, key, category.required_decisions):
+                        if (database_selection(citation.quote)
+                                and (citation.source_id, citation.quote) not in cited):
+                            matched.append(classify_candidate(
+                                _assertion(category.category, citation), sources, requirement_id=identifier,
+                                clarifications=clarifications, critical=decision.critical,
+                            ))
+                            recovered_count += 1
                     requirements.extend(_separate_constraints(matched, source_index))
                 else:
                     requirements.append(_confirmed_or_unclear(matched))
@@ -385,7 +395,8 @@ def analyse_missing_decisions(
                 classify_candidate(_assertion(category.category, citation), sources, requirement_id=identifier,
                                    clarifications=clarifications, critical=decision.critical)
                 for citation in citations if (explicit_source_assertion(key, citation.quote) or
-                    (key == "constraints_or_integrations" and requirement_facet(citation.quote)))
+                    (key == "constraints_or_integrations"
+                     and (requirement_facet(citation.quote) or database_selection(citation.quote))))
             ]
             if grounded:
                 recovered_count += len(grounded)
