@@ -276,3 +276,16 @@ test('demo code is sent only as an authorization header on protected requests', 
     assert.ok(!call.body.includes('test-demo-code'));
   }
 });
+
+test('a corrected demo code can retry the same request after a 401', async () => {
+  const draft = 'Build a portfolio with a contact form.';
+  const calls = [];
+  const client = createBriefReadyClient('https://api.example', async (_url, options) => {
+    calls.push(JSON.parse(options.body));
+    if (options.headers.Authorization === 'Bearer synthetic-valid-code') return Response.json(signed);
+    return Response.json({ error: { code: 'access_code_required' } }, { status: 401 });
+  });
+  await assert.rejects(client.analyze(draft, 'wrong-code'), { code: 'access_code_required' });
+  assert.equal((await client.analyze(draft, 'synthetic-valid-code')).analysis_id, signed.analysis_id);
+  assert.deepEqual(calls, [{ request_text: draft }, { request_text: draft }]);
+});
