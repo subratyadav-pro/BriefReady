@@ -23,6 +23,42 @@ def decisions(result):
     return {item.id: item for item in result.requirements}
 
 
+@pytest.mark.parametrize(("directive", "status"), [
+    ("Use PostgreSQL.", RequirementStatus.CONFIRMED),
+    ("Use SQLite for the database.", RequirementStatus.CONFIRMED),
+    ("Use PostgreSQL. Use MySQL.", RequirementStatus.UNCLEAR),
+    ("Maybe use PostgreSQL.", None),
+    ("Do not use PostgreSQL.", None),
+    ("Use PostgreSQL if the hosting team approves.", None),
+    ("The form has a PostgreSQL checkbox.", None),
+])
+def test_recovers_omitted_direct_database_choices_conservatively(directive, status):
+    source = prepare_original(f"Build a website for a seed library. {directive}")
+    result = analyse_missing_decisions([
+        extracted(source, "Build a website for a seed library.", Category.DELIVERABLES),
+    ], [source])
+    technical = [item for item in result.requirements if item.category == Category.CONSTRAINTS_INTEGRATIONS]
+    if status is None:
+        assert all(item.status != RequirementStatus.CONFIRMED for item in technical)
+    else:
+        item, = technical
+        assert item.status == status
+        assert all(source.text[span.start:span.end] == span.quote for span in item.evidence)
+        assert " ".join(span.quote for span in item.evidence) == directive
+        row = next(row for row in calculate_readiness(result).categories
+                   if row.category == Category.CONSTRAINTS_INTEGRATIONS)
+        assert row.applicable and row.resolved == (status == RequirementStatus.CONFIRMED)
+
+
+def test_keeps_both_conflicting_database_choices_when_model_omits_one():
+    first, second = "Use PostgreSQL.", "Use MySQL."
+    source = prepare_original(f"Build a seed library website. {first} {second}")
+    result = analyse_missing_decisions([extracted(source, first, Category.CONSTRAINTS_INTEGRATIONS)], [source])
+    item, = [item for item in result.requirements if item.category == Category.CONSTRAINTS_INTEGRATIONS]
+    assert item.status == RequirementStatus.UNCLEAR
+    assert [span.quote for span in item.evidence] == [first, second]
+
+
 def test_commerce_keeps_confirmed_unclear_and_missing_distinct(sample_requests):
     source = prepare_original(sample_requests["phase5-commerce"])
     result = analyse_missing_decisions([
