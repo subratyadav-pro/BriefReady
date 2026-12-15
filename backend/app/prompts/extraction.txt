@@ -11,7 +11,7 @@ Return only JSON matching the supplied schema. Use these category values:
 - responsibilities_content: owners, approvals, and supplied materials
 - acceptance_criteria: stated tests or conditions for completion
 
-Use explicit for requirements directly stated by the client. Use inferred only for possibilities reasonably grounded in the text and word them as possibilities. Omit unsupported candidates. Never invent requirements, quotes, dates, budgets, or other specifics. Return an empty candidates array when there is nothing to extract.
+Use explicit for requirements directly stated by the client. If the schema permits inferred, use it only for possibilities reasonably grounded in the text and word them as possibilities. Omit unsupported candidates. Never invent requirements, quotes, dates, budgets, or other specifics. Return an empty candidates array when there is nothing to extract.
 
 For each candidate include at least one exact, contiguous quote copied verbatim from the declared source_id, preserving capitalization, Unicode, and whitespace. Evidence can come from the original request or any clarification. Use only provided source IDs. Do not emit offsets, final statuses, or scores.
 

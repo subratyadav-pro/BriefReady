@@ -48,6 +48,7 @@ def test_extracts_with_gemini_and_preserves_source_and_schema():
         assert schema["properties"]["candidates"]["items"]["$ref"] == "#/$defs/RequirementCandidate"
         assert "pattern" not in schema["$defs"]["CandidateQuote"]["properties"]["quote"]
         assert "title" not in schema["$defs"]["CandidateQuote"]
+        assert schema["$defs"]["CandidateBasis"]["enum"] == ["explicit"]
         scope = schema["$defs"]["RequirementCandidate"]["properties"]["ambiguity_scope"]
         assert {"$ref": "#/$defs/AmbiguityScope"} in scope["anyOf"]
         assert schema["$defs"]["AmbiguityScope"]["enum"] == ["decision", "implementation"]
@@ -96,6 +97,17 @@ def test_configurable_model_and_generic_key_fallback():
 def test_gemini_http_errors_do_not_expose_body(status, expected):
     with pytest.raises(expected) as error:
         complete(lambda request: httpx.Response(status, text="PRIVATE PROVIDER BODY"))
+    assert "PRIVATE PROVIDER BODY" not in str(error.value)
+
+
+@pytest.mark.parametrize("reason", ["API_KEY_INVALID", "API_KEY_EXPIRED", "API_KEY_SERVICE_BLOCKED"])
+def test_gemini_reports_key_rejection_even_when_http_status_is_400(reason):
+    payload = {"error": {"status": "INVALID_ARGUMENT", "message": "PRIVATE PROVIDER BODY", "details": [{
+        "@type": "type.googleapis.com/google.rpc.ErrorInfo", "domain": "googleapis.com", "reason": reason,
+    }]}}
+    with pytest.raises(ProviderConfigurationError) as error:
+        complete(lambda request: httpx.Response(400, json=payload))
+    assert error.value.upstream_status == 400
     assert "PRIVATE PROVIDER BODY" not in str(error.value)
 
 
