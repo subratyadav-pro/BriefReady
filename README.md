@@ -187,6 +187,8 @@ Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:8000/api/refine' -ContentT
 
 An answer contains `requirement_id`, `answer` and an optional `question_id`. A linked conflict answer may also set `resolution` to `source` for an offered quotation or `custom` for a proposed replacement. An edit may set `proposed_text`, `review_status`, or `scope_priority`. Priority options are `must_have`, `should_have`, `could_have`, and `out_of_scope`. Set the priority to `null` to clear the user’s choice.
 
+Refinement can apply clearly scoped answers locally, including exact delivery dates, single budget amounts with currencies, explicit database or framework choices, and a named project owner. It can also apply a verified choice between conflicting source quotations. For example, “Deliver by 26 February 2027. Keep the current scope unchanged.” records the whole answer and highlights the exact date instruction. These changes use no Gemini quota. Ambiguous or compound answers can still require Gemini, and all requests remain subject to client admission limits.
+
 Errors use `{"error":{"code":"…","message":"…"}}`. Common statuses include 400 for an invalid signature, 413 for a body over 128 KiB, 422 for invalid input, 429 for quota or duplicate submissions, 502 for upstream failures or invalid provider output, and 504 for a provider timeout. Request text is limited to 10,000 Unicode code points, with 2,000 per answer and 20 answers per analysis session.
 
 ## Testing and verification
