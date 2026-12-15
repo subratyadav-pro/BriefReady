@@ -40,7 +40,7 @@ IMPLEMENTATION_SUBJECT = (
     r"(?:(?:authentication|login|log[ -]in|sign[ -]in)\s+(?:method|mechanism|provider|service)|"
     r"notification\s+(?:delivery\s+)?(?:service|provider|channel|method)|"
     r"(?:mobile|target)\s+platform|database(?:\s+(?:engine|choice|selection))?|"
-    r"(?:export|report|file)\s+format)"
+    r"(?:export|report|file)\s+format|(?:frontend|backend)\s+framework)"
 )
 OPEN_CHOICE = (
     r"(?:(?:is|remains)\s+)?(?:TBD|pending|(?:still\s+)?undecided|"

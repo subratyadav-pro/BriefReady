@@ -100,6 +100,8 @@ In the browser Network panel, record the status, response error code and `X-Requ
 
 Fetch `/api/health` and post an empty JSON object to the two API endpoints to verify startup and anonymous input validation without calling the provider. An HTTP 422 confirms validation ran. These probes alone cannot verify Gemini credentials or successful Redis reservations.
 
+With an existing valid signed assessment, an exact delivery-date answer can verify local refinement without spending provider quota. Confirm that the analysis ID stays the same, the revision increases, the exact answer is recorded as a separate source and the resolved question disappears. The normal Redis client admission check still applies.
+
 ## 4. Roll back
 
 Pause both hosts' automatic deploys and record the last known-good matching frontend and backend commit. In Render, choose **Rollback** from a recent good deployment, or redeploy the earlier exact commit if its artifact aged out. In Vercel, use **Instant Rollback** to the previous good production deployment on Hobby or redeploy a previously verified Git commit. Roll back both hosts to compatible commits together. Preserve the same Gemini configuration, signing key, Redis database and frontend origin. Use the offline build during an extended interruption. Recheck health, CORS, an edit-only snapshot operation and the offline example before resuming the demo. Do not move the release branch or force-push to perform a rollback. [Render rollback](https://render.com/docs/rollbacks) · [Vercel rollback](https://vercel.com/docs/instant-rollback)

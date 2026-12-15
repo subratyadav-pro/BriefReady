@@ -141,3 +141,36 @@ def test_quota_storage_failure_is_sanitized_and_fails_closed(hosted):
 
     asyncio.run(run())
     assert not called
+
+
+def test_deterministic_refinement_uses_client_admission_but_no_exhausted_provider_quota(hosted):
+    settings, store, called = hosted
+    settings.rate_limit_provider_per_day = 1
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://backend.example.org") as client:
+            response = await client.post("/api/analyze", json={"request_text": "Build a portfolio website. Deliver ASAP."})
+            assert response.status_code == 200
+            previous = response.json()
+            question = next(q for q in previous["questions"] if q["requirement_id"] == "decision:delivery_deadline")
+            answer = {"requirement_id": question["requirement_id"], "question_id": question["id"]}
+            commands = len(store.commands)
+            simple = await client.post("/api/refine", json={"previous": previous, "answers": [
+                answer | {"answer": "Deliver by 26 February 2027. Keep the current scope unchanged."},
+            ]})
+            assert simple.status_code == 200 and simple.json()["revision"] == 2
+            assert len(called) == 1 and len(store.commands) == commands + 1
+            assert any(":client:" in key for key in store.commands[-1])
+            complex_result = await client.post("/api/refine", json={"previous": previous, "answers": [
+                answer | {"answer": "Deliver by 26 February 2027 if the board approves."},
+            ]})
+            assert complex_result.status_code == 429
+            assert complex_result.json()["error"]["code"] == "ai_quota_exhausted"
+            assert len(called) == 1
+            tampered = simple.json() | {"brief": "Changed after signing"}
+            rejection = await client.post("/api/refine", json={"previous": tampered, "edits": [
+                {"requirement_id": "decision:deliverables", "review_status": "verified"},
+            ]})
+            assert rejection.status_code == 400
+
+    asyncio.run(run())
