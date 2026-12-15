@@ -86,6 +86,20 @@ curl.exe -i -X OPTIONS 'https://briefready-api.onrender.com/api/analyze' `
 
 Verify the client address on the deployed Render web service with synthetic traffic. The selected address should stay the same when the same caller changes a supplied `X-Forwarded-For` prefix. Check application behavior with two separate connections before relying on the per-connection limit. The shared Redis provider cap applies independently of client addressing. [Render proxy behavior](https://render.com/articles/how-render-handles-ddos-attacks) · [Render forwarded header verification](https://render.com/articles/how-to-proxy-analytics-through-your-own-domain)
 
+## Diagnose a failed live request
+
+In the browser Network panel, record the status, response error code and `X-Request-ID` from the failed request. Search for that ID in Render logs. The `Provider failure` line records the operation, exception type, processing stage and upstream status. Share these fields when reporting an incident. Keep request content and server credentials private.
+
+| Response or log | What to check |
+| --- | --- |
+| `ai_quota_exhausted` or `rate_limited` | Daily quota and temporary throttling have separate responses. Check the Free-tier limits in AI Studio. |
+| `provider_configuration_error` | Verify the configured Gemini model, API key restrictions and project access in the hosting and Google dashboards. |
+| `provider_invalid_output` | Check the log stage. `output_limit`, `schema`, `references` and `evidence` identify different failure points. |
+| `provider_unavailable` or `provider_timeout` | Check the provider status and the logged upstream status. |
+| `quota_unavailable` | Verify Upstash REST connectivity. BriefReady stops before dispatching a provider request when quota storage is unavailable. |
+
+Fetch `/api/health` and post an empty JSON object to the two API endpoints to verify startup and anonymous input validation without calling the provider. An HTTP 422 confirms validation ran. These probes alone cannot verify Gemini credentials or successful Redis reservations.
+
 ## 4. Roll back
 
 Pause both hosts' automatic deploys and record the last known-good matching frontend and backend commit. In Render, choose **Rollback** from a recent good deployment, or redeploy the earlier exact commit if its artifact aged out. In Vercel, use **Instant Rollback** to the previous good production deployment on Hobby or redeploy a previously verified Git commit. Roll back both hosts to compatible commits together. Preserve the same Gemini configuration, signing key, Redis database and frontend origin. Use the offline build during an extended interruption. Recheck health, CORS, an edit-only snapshot operation and the offline example before resuming the demo. Do not move the release branch or force-push to perform a rollback. [Render rollback](https://render.com/docs/rollbacks) · [Vercel rollback](https://vercel.com/docs/instant-rollback)
