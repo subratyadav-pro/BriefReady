@@ -1,16 +1,16 @@
 export const offlineDemoOnly = import.meta.env?.VITE_OFFLINE_DEMO === 'true';
-export const requiresDemoCode = import.meta.env?.VITE_REQUIRE_ACCESS_CODE === 'true';
 
 const apiBaseUrl = (import.meta.env?.VITE_API_BASE_URL?.trim() ||
   (import.meta.env?.DEV ? 'http://127.0.0.1:8000' : '')).replace(/\/+$/, '');
 const messages = {
-  access_code_required: 'Enter a valid demo access code to check your project. Your work is still here.',
+  ai_quota_exhausted: 'Live AI has reached its usage limit. Your work is still here.',
+  ai_rate_limited: 'Live AI is busy. Try again shortly. Your work is still here.',
+  client_rate_limited: 'Too many requests from this connection. Wait a little and try again. Your work is still here.',
   quota_unavailable: 'Live checks are temporarily unavailable. Your work is still here. Try again later.',
   invalid_snapshot: 'We can’t reopen this version. Copy anything you want to keep, then check your request again.',
   body_too_large: 'There’s too much text to check at once. Try shortening your request or answer.',
   validation_error: 'We couldn’t use that text. Check that your request or answer isn’t blank or over the limit.',
   rate_limited: 'We’re checking a lot of requests right now. Wait a moment, then try again.',
-  local_rate_limited: 'BriefReady has reached its request limit. Wait a little, then try again.',
   duplicate_submission: 'That same request is already being checked. Give it a moment to finish.',
   provider_unavailable: 'We can’t check this right now. Your work is still here. Try again in a moment.',
   provider_invalid_output: 'We couldn’t check the result against what you sent. Please try again.',
@@ -32,7 +32,7 @@ function invalidResponse() {
 }
 
 export function createBriefReadyClient(baseUrl = apiBaseUrl, fetchRequest = globalThis.fetch) {
-  async function request(path, body, accessCode) {
+  async function request(path, body) {
     if (offlineDemoOnly) throw new Error('This offline example does not send project requests.');
     let response;
     try {
@@ -40,7 +40,7 @@ export function createBriefReadyClient(baseUrl = apiBaseUrl, fetchRequest = glob
         method: body === undefined ? 'GET' : 'POST',
         cache: 'no-store',
         ...(body === undefined ? {} : {
-          headers: { 'Content-Type': 'application/json', ...(accessCode ? { Authorization: `Bearer ${accessCode}` } : {}) },
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
         }),
         signal: AbortSignal.timeout(body === undefined ? 5000 : 55000),
@@ -52,25 +52,29 @@ export function createBriefReadyClient(baseUrl = apiBaseUrl, fetchRequest = glob
     }
     const data = await response.json().catch(() => null);
     if (!response.ok) {
-      const code = data?.error?.code;
+      const responseCode = data?.error?.code;
+      const code = responseCode === 'ai_quota_exhausted' && response.status !== 429 ? undefined : responseCode;
       const delay = Number(response.headers.get('Retry-After'));
-      if (code === 'local_rate_limited' && Number.isInteger(delay) && delay >= 1 && delay <= 86_400) {
-        throw new Error(`BriefReady has reached its request limit. Try again in ${waitFor(delay)}. Your work is still here.`);
-      }
-      if (code === 'duplicate_submission') throw new Error(messages.duplicate_submission);
-      if ((response.status === 429 || code === 'provider_unavailable')
-          && Number.isInteger(delay) && delay >= 1 && delay <= 3600) {
-        throw new Error(`We can’t check this right now. Wait ${delay} seconds and try again. Your work is still here.`);
-      }
-      const error = new Error(Object.hasOwn(messages, code) ? messages[code] : 'We couldn’t complete that. Try again.');
+      const knownDelay = Number.isInteger(delay) && delay >= 1 && delay <= 86_400;
+      const waking = !data && /^https:\/\/[a-z0-9-]+\.onrender\.com\/?$/i.test(baseUrl)
+        && [502, 503, 504].includes(response.status);
+      const timedMessage = knownDelay && (response.status === 429 || code === 'provider_unavailable')
+        ? `${code === 'client_rate_limited' ? 'Too many requests from this connection.' : 'Live checks are temporarily busy.'} Try again in ${waitFor(delay)}. Your work is still here.`
+        : '';
+      const message = waking
+        ? 'The server may be waking up. Wait a moment and try again. Your work is still here.'
+        : Object.hasOwn(messages, code) ? messages[code] : 'We could not complete that. Try again.';
+      const error = new Error(code === 'ai_quota_exhausted' || code === 'duplicate_submission' || !timedMessage
+        ? message : timedMessage);
       error.code = code;
+      if (code === 'ai_quota_exhausted' && knownDelay) error.availableAfter = Date.now() + delay * 1000;
       throw error;
     }
     return data;
   }
 
-  async function analysis(path, body, accessCode) {
-    const data = await request(path, body, accessCode);
+  async function analysis(path, body) {
+    const data = await request(path, body);
     if (!data || typeof data.analysis_id !== 'string' || !Number.isInteger(data.revision)
       || !/^[a-f0-9]{64}$/.test(data.snapshot_token ?? '') || typeof data.brief !== 'string'
       || !Array.isArray(data.readiness?.categories) || !Array.isArray(data.readiness?.blocker_ids)
@@ -85,11 +89,11 @@ export function createBriefReadyClient(baseUrl = apiBaseUrl, fetchRequest = glob
       if (result?.status !== 'ok') throw invalidResponse();
       return result;
     },
-    analyze(requestText, accessCode) {
-      return analysis('/api/analyze', { request_text: requestText }, accessCode);
+    analyze(requestText) {
+      return analysis('/api/analyze', { request_text: requestText });
     },
-    refine(previous, { answers = [], edits = [] }, accessCode) {
-      return analysis('/api/refine', { previous, answers, edits }, accessCode);
+    refine(previous, { answers = [], edits = [] }) {
+      return analysis('/api/refine', { previous, answers, edits });
     },
   };
 }
