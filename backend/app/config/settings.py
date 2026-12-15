@@ -34,7 +34,6 @@ class Settings(BaseSettings):
 
     llm_max_attempts: int = Field(default=2, ge=1, le=2)
     snapshot_signing_key: SecretStr | None = Field(default=None, min_length=32)
-    access_code_sha256: SecretStr | None = None
     upstash_redis_rest_url: str = ""
     upstash_redis_rest_token: SecretStr | None = None
     rate_limit_client_per_minute: int = Field(default=30, ge=1, le=10_000)
@@ -44,11 +43,6 @@ class Settings(BaseSettings):
     @property
     def cors_origins(self) -> list[str]:
         return [origin.strip() for origin in self.allowed_origins.split(",") if origin.strip()]
-
-    @property
-    def access_digests(self) -> tuple[str, ...]:
-        raw = self.access_code_sha256.get_secret_value() if self.access_code_sha256 else ""
-        return tuple(item.strip().lower() for item in raw.split(",") if item.strip())
 
     def validate_deployment(self) -> None:
         if self.briefready_env != "production":
@@ -63,10 +57,6 @@ class Settings(BaseSettings):
             self.gemini_api_key and self.gemini_api_key.get_secret_value().strip()
         ):
             raise RuntimeError("Set LLM_PROVIDER=gemini and provide the server-side GEMINI_API_KEY for production.")
-        if not 1 <= len(self.access_digests) <= 32 or any(
-            not re.fullmatch(r"[a-f0-9]{64}", digest) for digest in self.access_digests
-        ):
-            raise RuntimeError("Set ACCESS_CODE_SHA256 to the SHA-256 hashes of one to 32 demo access codes.")
         if not UPSTASH_ORIGIN.fullmatch(self.upstash_redis_rest_url) or not (
             self.upstash_redis_rest_token and self.upstash_redis_rest_token.get_secret_value().strip()
         ):

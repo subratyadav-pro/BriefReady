@@ -11,7 +11,6 @@ def production(**overrides):
         "llm_provider": "gemini",
         "gemini_api_key": "synthetic-configuration-value",
         "snapshot_signing_key": "synthetic-signing-value-for-validation",
-        "access_code_sha256": "a" * 64,
         "upstash_redis_rest_url": "https://synthetic-redis.upstash.io",
         "upstash_redis_rest_token": "synthetic-redis-token",
     }
@@ -47,12 +46,11 @@ def test_invalid_secret_value_is_omitted_from_startup_error():
 
 
 @pytest.mark.parametrize("fields", [
-    {"access_code_sha256": None}, {"access_code_sha256": "raw-code"},
     {"upstash_redis_rest_url": "https://synthetic-redis.upstash.io.example.org"},
     {"upstash_redis_rest_url": "https://synthetic-redis.upstash.io/path"},
     {"upstash_redis_rest_token": None},
 ])
-def test_production_requires_hashed_access_codes_and_exact_quota_endpoint(fields):
+def test_production_requires_exact_quota_endpoint(fields):
     with pytest.raises(RuntimeError, match="ACCESS_CODE_SHA256|UPSTASH_REDIS_REST"):
         production(**fields).validate_deployment()
 

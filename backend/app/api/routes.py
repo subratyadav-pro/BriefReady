@@ -1,7 +1,7 @@
 import logging
-from hashlib import sha256
-from hmac import compare_digest
-import re
+from hmac import digest
+import os
+from ipaddress import ip_address, ip_network
 from typing import Annotated
 from uuid import uuid4
 
@@ -17,7 +17,7 @@ from ..schemas.analysis import MAX_BODY_BYTES, Analysis
 from ..schemas.requests import AnalyzeRequest, RefineRequest
 from ..services.analysis_service import COVERAGE_WARNING, INCOMPLETE_WARNING, UnusableAnalysis, build_analysis
 from ..services.llm_provider import (
-    InvalidProviderOutput, LLMProvider, ProviderError, ProviderPayloadTooLarge, ProviderRateLimited,
+    InvalidProviderOutput, LLMProvider, ProviderError, ProviderPayloadTooLarge, ProviderQuotaExhausted, ProviderRateLimited,
     ProviderRefused, ProviderRequestRejected, ProviderTimeout,
 )
 from ..services.refinement_service import refine_analysis
@@ -31,6 +31,7 @@ trace_logger = logging.getLogger("uvicorn.error.briefready.requests")
 
 PROVIDER_FAILURES = {
     ProviderRateLimited: (429, None),
+    ProviderQuotaExhausted: (429, ("ai_quota_exhausted", "The AI provider usage quota has been reached.")),
     ProviderTimeout: (504, None),
     InvalidProviderOutput: (502, ("provider_invalid_output", "The analysis provider returned an invalid result.")),
     UnusableAnalysis: (502, ("analysis_unusable", "We could not verify enough of this request to make a project plan.")),
@@ -110,24 +111,31 @@ def get_request_limits() -> RequestLimits:
     return request_limits
 
 
-def access_client(request: Request, settings: Annotated[Settings, Depends(get_settings)]) -> str:
+def client_identity(request: Request, settings: Annotated[Settings, Depends(get_settings)]) -> str:
+    address = request.client.host if request.client else "unknown"
     if settings.briefready_env != "production":
-        return request.client.host if request.client else "unknown"
-    scheme, _, code = request.headers.get("Authorization", "").partition(" ")
-    if scheme.casefold() == "bearer" and re.fullmatch(r"[A-Za-z0-9_-]{32,128}", code):
-        digest = sha256(code.encode("ascii")).hexdigest()
-        if sum(compare_digest(digest, allowed) for allowed in settings.access_digests):
-            return digest
-    raise HTTPException(401, headers={"WWW-Authenticate": "Bearer"})
+        return address
+    # Render appends the visitor address. Ignore any caller-supplied prefix.
+    if os.environ.get("RENDER") == "true" and (chain := request.headers.getlist("x-forwarded-for")):
+        address = chain[-1].rsplit(",", 1)[-1].strip()
+    try:
+        ip = ip_address(address)
+        if ip.version == 6 and ip.ipv4_mapped:
+            ip = ip.ipv4_mapped
+        address = str(ip_network(f"{ip}/64", strict=False)) if ip.version == 6 else str(ip)
+    except ValueError:
+        address = "unknown"
+    key = settings.snapshot_signing_key.get_secret_value().encode()
+    return digest(key, address.encode(), "sha256").hex()
 
 
 async def admit_client(
-    client_id: Annotated[str, Depends(access_client)], settings: Annotated[Settings, Depends(get_settings)],
+    client_id: str, settings: Settings,
 ) -> PersistentQuota | None:
     if settings.briefready_env == "production":
         quota = PersistentQuota(settings)
         if wait := await quota.client_wait(client_id):
-            raise RequestThrottled("local_rate_limited", "This demo code reached its request limit.", wait)
+            raise RequestThrottled("client_rate_limited", "Too many requests from this connection.", wait)
         return quota
     return None
 
@@ -154,10 +162,10 @@ async def analyze(
     settings: Annotated[Settings, Depends(get_settings)],
     provider: Annotated[LLMProvider | None, Depends(get_provider)],
     limits: Annotated[RequestLimits, Depends(get_request_limits)],
-    client_id: Annotated[str, Depends(access_client)],
-    quota: Annotated[PersistentQuota | None, Depends(admit_client)],
+    client_id: Annotated[str, Depends(client_identity)],
 ) -> Analysis:
     with limits.request(client_id, "analyze", request.model_dump_json(), settings):
+        quota = await admit_client(client_id, settings)
         history = ClarificationHistory((prepare_original(request.request_text),))
         trace_logger.info("Analysis started request_id=%s source_id=%s characters=%d", http_request.state.request_id,
                     history.sources[0].source_id, len(request.request_text))
@@ -174,12 +182,12 @@ async def refine(
     settings: Annotated[Settings, Depends(get_settings)],
     provider: Annotated[LLMProvider | None, Depends(get_provider)],
     limits: Annotated[RequestLimits, Depends(get_request_limits)],
-    client_id: Annotated[str, Depends(access_client)],
-    quota: Annotated[PersistentQuota | None, Depends(admit_client)],
+    client_id: Annotated[str, Depends(client_identity)],
 ) -> Analysis:
     with limits.request(client_id, "refine", request.model_dump_json(), settings):
         signer = SnapshotSigner(settings)
         signer.verify(request.previous)
+        quota = await admit_client(client_id, settings)
         budgeted = BudgetedProvider(settings, limits, provider, quota)
         analysis = signer.sign(await refine_analysis(request, settings=settings, provider=budgeted))
         record_response_quality(http_request, analysis)

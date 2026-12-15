@@ -2,7 +2,7 @@ services:
   - type: web
     name: briefready-api
     runtime: python
-    branch: release/v1.0
+    branch: main
     plan: free
     rootDir: backend
     autoDeployTrigger: "off"
@@ -19,8 +19,6 @@ services:
       - key: GEMINI_API_KEY
         sync: false
       - key: SNAPSHOT_SIGNING_KEY
-        sync: false
-      - key: ACCESS_CODE_SHA256
         sync: false
       - key: UPSTASH_REDIS_REST_URL
         sync: false

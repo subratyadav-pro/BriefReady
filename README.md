@@ -216,13 +216,13 @@ Offline replay preserved all 128 labeled bookstore source units, all 61 dense-pr
 - The backend validates source text, quotations, model output, and request size. For live analysis, the external AI provider processes the request and relevant answers. The workspace shows that disclosure before submission. Use synthetic or anonymized text for demos.
 - Project state stays in the active tab, with no permanent application database. Copy or download what you need before refreshing. Provider data-use terms still apply.
 - Exact quotations establish which words appeared in the source. Human review is necessary for meaning, implied conditions, and incomplete extraction.
-- CORS controls browser origins. Production requires a demo access code on both AI endpoints. Redis enforces per-code and global provider limits across backend restarts. Hosted acceptance and URLs remain pending.
+- CORS controls browser origins. The public workspace accepts anonymous requests. Redis enforces per-connection and shared provider limits across backend restarts. When the daily allowance is exhausted, the workspace offers to keep editing or open the offline example.
 
 ## Deployment
 
 **Vercel offline demonstration.** Build `frontend/` from `release/v1.0` using the Vite preset, Node.js 24, `npm ci`, `npm run build`, and output directory `dist`. Set `VITE_OFFLINE_DEMO=true` and leave `VITE_API_BASE_URL` unset. The build exposes the bundled example and needs no backend or Gemini credentials.
 
-**Render backend preparation.** The checked-in `render.yaml` specifies the `backend/` root, Python 3.12, one Uvicorn worker, and `/api/health`. A protected live deployment uses `BRIEFREADY_ENV=production`, an exact HTTPS `ALLOWED_ORIGINS` allowlist, `LLM_PROVIDER=gemini`, `LLM_MODEL`, `GEMINI_API_KEY`, a persistent `SNAPSHOT_SIGNING_KEY`, and server-side `ACCESS_CODE_SHA256` hashes, the Upstash Redis REST URL and write token, and the timeout, attempt, and quota settings in the deployment guide. Set `VITE_API_BASE_URL` to the protected backend HTTPS origin and `VITE_REQUIRE_ACCESS_CODE=true` for a live-capable frontend. See the [deployment guide](docs/deployment.md) for setup and hosted verification.
+**Render backend preparation.** The checked-in `render.yaml` specifies the `backend/` root, Python 3.12, one Uvicorn worker, and `/api/health`. A connected deployment uses `BRIEFREADY_ENV=production`, an exact HTTPS `ALLOWED_ORIGINS` allowlist, `LLM_PROVIDER=gemini`, `LLM_MODEL`, `GEMINI_API_KEY`, a persistent `SNAPSHOT_SIGNING_KEY`, the Upstash Redis REST URL and write token, and the timeout, attempt, and quota settings in the deployment guide. Set `VITE_API_BASE_URL` to the backend HTTPS origin for a live-capable frontend. See the [deployment guide](docs/deployment.md) for setup and hosted verification.
 
 ## Team SYNTAX
 

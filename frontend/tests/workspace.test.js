@@ -144,7 +144,10 @@ test('local quota errors and duplicate submissions provide distinct retry guidan
   const clientFor = (code, delay) => createBriefReadyClient('', async () => Response.json({ error: { code } }, {
     status: 429, headers: { 'Retry-After': String(delay) },
   }));
-  await assert.rejects(clientFor('local_rate_limited', 86400).analyze('Example'), /request limit.*24 hours/);
+  await assert.rejects(clientFor('ai_quota_exhausted', 86400).analyze('Example'), error =>
+    error.code === 'ai_quota_exhausted' && error.availableAfter > Date.now());
+  await assert.rejects(clientFor('client_rate_limited', 8).analyze('Example'), /8 seconds/);
+  await assert.rejects(clientFor('ai_rate_limited', 60).analyze('Example'), /1 minute/);
   await assert.rejects(clientFor('duplicate_submission', 1).analyze('Example'), /same request is already being checked/);
   await assert.rejects(clientFor('rate_limited', 17).analyze('Example'), /17 seconds/);
 });
@@ -228,7 +231,7 @@ test('provider backoff hints are exposed without revealing provider details', as
     { status: 429, headers: { 'Retry-After': '31' } },
   ));
   await assert.rejects(api.analyze('Request'), (error) => {
-    assert.match(error.message, /Wait 31 seconds/);
+    assert.match(error.message, /31 seconds/);
     assert.doesNotMatch(error.message, /PRIVATE/);
     return true;
   });
@@ -257,35 +260,28 @@ test('copy and download use the actual output text', async () => {
   assert.deepEqual(calls, ['Editable brief', 'clicked', 'removed']);
 });
 
-test('demo code is sent only as an authorization header on protected requests', async () => {
-  const seen = [];
-  const client = createBriefReadyClient('https://api.example', async (url, options) => {
-    seen.push(options);
-    if (url.endsWith('/health')) return Response.json({ status: 'ok' });
-    return Response.json({ error: { code: 'access_code_required', message: 'private details' } }, { status: 401 });
+test('public analysis and refinement send no credential', async () => {
+  const options = [];
+  const client = createBriefReadyClient('https://api.example', async (_url, request) => {
+    options.push(request);
+    return Response.json(signed);
   });
-  await client.checkBackendHealth();
-  await assert.rejects(client.analyze('A project', 'test-demo-code'), {
-    code: 'access_code_required',
-    message: /valid demo access code/,
-  });
-  await assert.rejects(client.refine(signed, {}, 'test-demo-code'), { code: 'access_code_required' });
-  assert.equal(seen[0].headers, undefined);
-  for (const call of seen.slice(1)) {
-    assert.equal(call.headers.Authorization, 'Bearer test-demo-code');
-    assert.ok(!call.body.includes('test-demo-code'));
-  }
+  await client.analyze('Build a portfolio');
+  await client.refine(signed, {});
+  assert.deepEqual(options.map(({headers}) => headers), Array(2).fill({'Content-Type': 'application/json'}));
 });
 
-test('a corrected demo code can retry the same request after a 401', async () => {
-  const draft = 'Build a portfolio with a contact form.';
-  const calls = [];
-  const client = createBriefReadyClient('https://api.example', async (_url, options) => {
-    calls.push(JSON.parse(options.body));
-    if (options.headers.Authorization === 'Bearer synthetic-valid-code') return Response.json(signed);
-    return Response.json({ error: { code: 'access_code_required' } }, { status: 401 });
-  });
-  await assert.rejects(client.analyze(draft, 'wrong-code'), { code: 'access_code_required' });
-  assert.equal((await client.analyze(draft, 'synthetic-valid-code')).analysis_id, signed.analysis_id);
-  assert.deepEqual(calls, [{ request_text: draft }, { request_text: draft }]);
+test('provider outage, Render wakeup, and Redis failure are not quota exhaustion', async () => {
+  const cases = [
+    [502, 'provider_invalid_output', /check the result/],
+    [502, 'provider_unavailable', /right now/],
+    [503, 'quota_unavailable', /temporarily unavailable/],
+    [503, null, /may be waking up/],
+  ];
+  for (const [status, code, expected] of cases) {
+    const client = createBriefReadyClient('https://example.onrender.com', async () => code
+      ? Response.json({error: {code}}, {status}) : new Response('Service unavailable', {status}));
+    await assert.rejects(client.analyze('Test'), error => error.code !== 'ai_quota_exhausted'
+      && expected.test(error.message) && error.availableAfter === undefined);
+  }
 });
