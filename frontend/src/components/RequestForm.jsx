@@ -21,11 +21,13 @@ export default function RequestForm({ text, onChange, onAnalyze, busy, analyzing
       {text && <button type="button" className="button button-quiet button-small" disabled={busy} onClick={() => { onChange(''); setShowEmpty(false); }}>Clear</button>}
     </div>
     <form onSubmit={(event) => { event.preventDefault(); submit(); }}>
-      {demoCodeRequired && <p>
-        <label htmlFor="demo-access-code">Demo access code</label>{' '}
-        <input id="demo-access-code" type="password" autoComplete="off" maxLength={128} disabled={busy}
+      {demoCodeRequired && <div className="demo-code-field">
+        <label htmlFor="demo-access-code">Demo access code</label>
+        <input id="demo-access-code" type="password" autoComplete="off" autoCapitalize="none" spellCheck={false}
+          aria-describedby="demo-code-help" maxLength={128} disabled={busy}
           value={demoCode} onChange={(event) => onDemoCodeChange(event.target.value)} />
-      </p>}
+        <p id="demo-code-help">Enter the code shared by your demo host.</p>
+      </div>}
       <label className="sr-only" htmlFor="client-request">What would you like to build?</label>
       <textarea id="client-request" ref={field} value={text} rows={analyzed ? 4 : 6} disabled={busy}
         placeholder="For example, I need a website where customers can buy books."

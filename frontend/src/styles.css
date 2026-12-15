@@ -68,6 +68,10 @@ select { padding: 7px 29px 7px 10px; min-height: 36px; max-width: 100%; font-siz
 .panel-heading p, .muted, .quiet-note, .heuristic { color: var(--muted); font-size: .82rem; }
 .panel-heading p { margin-top: 3px; }
 .panel-symbol { color: var(--green); font-size: 1.45rem; line-height: 1; }
+.demo-code-field { display: grid; gap: 6px; margin-bottom: 14px; max-width: 24rem; }
+.demo-code-field label { font-size: .88rem; font-weight: 650; }
+.demo-code-field input { width: 100%; min-height: 44px; padding: 9px 12px; border: 1px solid #65756e; border-radius: 10px; background: var(--paper); color: var(--ink); font: inherit; font-size: 1rem; }
+.demo-code-field p { color: var(--muted); font-size: .82rem; }
 .request-meta { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 5px; margin-top: 6px; }
 .request-actions, .submit-answers { margin-top: 13px; display: flex; align-items: center; gap: 9px; justify-content: space-between; flex-wrap: wrap; }
 .sample-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
