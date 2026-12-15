@@ -153,7 +153,7 @@ async def post_completion(
         raise ProviderTimeout("The LLM provider timed out.", upstream_status=status)
     if status == 413:
         raise ProviderPayloadTooLarge("The LLM provider rejected the payload size.", upstream_status=status)
-    if status in (401, 403):
+    if status in (401, 403) or (gemini and status == 400 and _gemini_key_rejected(response)):
         raise ProviderConfigurationError("The LLM provider rejected access.", upstream_status=status)
     if status in (400, 404, 422):
         raise ProviderRequestRejected("The LLM provider rejected the request.", upstream_status=status)
@@ -166,18 +166,33 @@ async def post_completion(
     return response
 
 
-def _gemini_daily_quota(response: httpx.Response) -> bool:
+def _gemini_error_details(response: httpx.Response, detail_type: str, *, status: str | None = None) -> list[dict]:
     try:
         envelope = response.json()
     except ValueError:
-        return False
+        return []
     error = envelope.get("error") if isinstance(envelope, dict) else None
-    if not isinstance(error, dict) or error.get("status") != "RESOURCE_EXHAUSTED":
-        return False
+    if not isinstance(error, dict) or (status is not None and error.get("status") != status):
+        return []
     details = error.get("details")
-    for detail in details if isinstance(details, list) else ():
-        if not isinstance(detail, dict) or detail.get("@type") != "type.googleapis.com/google.rpc.QuotaFailure":
-            continue
+    if not isinstance(details, list):
+        return []
+    return [detail for detail in details if isinstance(detail, dict) and detail.get("@type") == detail_type]
+
+
+def _gemini_key_rejected(response: httpx.Response) -> bool:
+    return any(
+        detail.get("domain") == "googleapis.com"
+        and detail.get("reason") in ("API_KEY_INVALID", "API_KEY_EXPIRED", "API_KEY_SERVICE_BLOCKED",
+                                     "API_KEY_HTTP_REFERRER_BLOCKED", "API_KEY_IP_ADDRESS_BLOCKED")
+        for detail in _gemini_error_details(response, "type.googleapis.com/google.rpc.ErrorInfo")
+    )
+
+
+def _gemini_daily_quota(response: httpx.Response) -> bool:
+    for detail in _gemini_error_details(
+        response, "type.googleapis.com/google.rpc.QuotaFailure", status="RESOURCE_EXHAUSTED",
+    ):
         violations = detail.get("violations")
         for violation in violations if isinstance(violations, list) else ():
             if isinstance(violation, dict) and (
@@ -209,6 +224,8 @@ def _compact_gemini_extraction(schema: dict) -> dict:
     if candidate is not None:
         candidate["properties"].pop("statement", None)
         candidate["required"] = [key for key in candidate["required"] if key != "statement"]
+        # Only explicitly stated decisions can reconstruct a statement from a source quote.
+        schema["$defs"]["CandidateBasis"]["enum"] = ["explicit"]
     return schema
 
 

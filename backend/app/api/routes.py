@@ -17,7 +17,8 @@ from ..schemas.analysis import MAX_BODY_BYTES, Analysis
 from ..schemas.requests import AnalyzeRequest, RefineRequest
 from ..services.analysis_service import COVERAGE_WARNING, INCOMPLETE_WARNING, UnusableAnalysis, build_analysis
 from ..services.llm_provider import (
-    InvalidProviderOutput, LLMProvider, ProviderError, ProviderPayloadTooLarge, ProviderQuotaExhausted, ProviderRateLimited,
+    InvalidProviderOutput, LLMProvider, ProviderConfigurationError, ProviderError, ProviderPayloadTooLarge,
+    ProviderQuotaExhausted, ProviderRateLimited,
     ProviderRefused, ProviderRequestRejected, ProviderTimeout,
 )
 from ..services.refinement_service import refine_analysis
@@ -30,6 +31,7 @@ logger = logging.getLogger(__name__)
 trace_logger = logging.getLogger("uvicorn.error.briefready.requests")
 
 PROVIDER_FAILURES = {
+    ProviderConfigurationError: (502, ("provider_configuration_error", "Live AI setup needs attention.")),
     ProviderRateLimited: (429, None),
     ProviderQuotaExhausted: (429, ("ai_quota_exhausted", "The AI provider usage quota has been reached.")),
     ProviderTimeout: (504, None),
