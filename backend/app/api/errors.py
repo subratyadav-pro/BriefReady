@@ -18,7 +18,6 @@ class ErrorResponse(BaseModel):
 
 ERRORS = {
     400: ("invalid_snapshot", "Use an unchanged analysis snapshot returned by this server."),
-    401: ("access_code_required", "Enter a valid demo access code."),
     413: ("body_too_large", "The JSON request body must be at most 128 KiB."),
     422: (
         "validation_error",

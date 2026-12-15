@@ -61,13 +61,13 @@ class RequestLimits:
                 if len(self._clients) == MAX_TRACKED_CLIENTS:
                     first = next(iter(self._clients.values()))
                     raise RequestThrottled(
-                        "local_rate_limited", "This service is busy. Try again shortly.",
+                        "client_rate_limited", "This service is busy. Try again shortly.",
                         ceil(first[-1] + MINUTE - now),
                     )
                 events = self._clients[client] = deque()
             _expire(events, now - MINUTE)
             if delay := _wait(events, settings.rate_limit_client_per_minute, MINUTE, now):
-                raise RequestThrottled("local_rate_limited", "Too many requests from this connection.", delay)
+                raise RequestThrottled("client_rate_limited", "Too many requests from this connection.", delay)
             events.append(now)
             self._clients.move_to_end(client)
             self._active.add(key)
@@ -82,13 +82,17 @@ class RequestLimits:
         with self._lock:
             now = self._clock()
             _expire(self._provider, now - DAY)
-            delay = max(
-                _wait(self._provider, settings.rate_limit_provider_per_minute, MINUTE, now),
-                _wait(self._provider, settings.rate_limit_provider_per_day, DAY, now),
-            )
-            if delay:
-                raise RequestThrottled("local_rate_limited", "The shared analysis limit has been reached.", delay)
+            minute = _wait(self._provider, settings.rate_limit_provider_per_minute, MINUTE, now)
+            day = _wait(self._provider, settings.rate_limit_provider_per_day, DAY, now)
+            if day or minute:
+                raise provider_limit(-max(day, minute) if day else minute)
             self._provider.append(now)
+
+
+def provider_limit(wait: int) -> RequestThrottled:
+    if wait < 0:
+        return RequestThrottled("ai_quota_exhausted", "The daily AI usage limit has been reached.", -wait)
+    return RequestThrottled("ai_rate_limited", "Live AI is temporarily busy. Try again shortly.", wait)
 
 
 class BudgetedProvider:
@@ -102,7 +106,7 @@ class BudgetedProvider:
 
     async def complete(self, **kwargs) -> str:
         if self._attempts >= self._settings.llm_max_attempts:
-            raise RequestThrottled("local_rate_limited", "This check reached its analysis request limit.", 1)
+            raise RequestThrottled("ai_rate_limited", "This check reached its analysis request limit.", 1)
         if self._settings.briefready_env == "production" and self._persistent is None:
             raise QuotaUnavailable
         if self._provider is None:
@@ -110,6 +114,6 @@ class BudgetedProvider:
         if self._persistent is None:
             self._limits.provider_attempt(self._settings)
         elif wait := await self._persistent.provider_wait():
-            raise RequestThrottled("local_rate_limited", "The shared analysis limit has been reached.", wait)
+            raise provider_limit(wait)
         self._attempts += 1
         return await self._provider.complete(**kwargs)

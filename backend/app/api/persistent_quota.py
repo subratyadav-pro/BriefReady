@@ -9,10 +9,13 @@ from ..config.settings import Settings
 
 # Check and record all windows together. The Redis clock is shared across
 # backend instances, cold starts, and deployments.
+# Return zero for admission, a positive wait for throttling, or a negative
+# wait for the daily limit so the API can distinguish the two without a second read.
 RESERVE = """
 local clock = redis.call('TIME')
 local now = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
 local retry = 0
+local daily_exhausted = false
 for i, key in ipairs(KEYS) do
     local window = tonumber(ARGV[i * 2]) * 1000
     local limit = tonumber(ARGV[i * 2 + 1])
@@ -21,8 +24,10 @@ for i, key in ipairs(KEYS) do
     if count >= limit then
         local release = redis.call('ZRANGE', key, count - limit, count - limit, 'WITHSCORES')
         retry = math.max(retry, math.ceil((tonumber(release[2]) + window - now) / 1000))
+        if window == 86400000 then daily_exhausted = true end
     end
 end
+if daily_exhausted then return -retry end
 if retry > 0 then return retry end
 for i, key in ipairs(KEYS) do
     redis.call('ZADD', key, now, ARGV[1])
@@ -59,14 +64,17 @@ class PersistentQuota:
                 response.raise_for_status()
                 body = response.json()
                 wait = body.get("result") if isinstance(body, dict) else None
-                if type(wait) is not int or not 0 <= wait <= 86_400 or "error" in body:
+                if type(wait) is not int or not -86_400 <= wait <= 86_400 or "error" in body:
                     raise QuotaUnavailable
                 return wait
         except (httpx.HTTPError, ValueError):
             raise QuotaUnavailable from None
 
     async def client_wait(self, client_id: str) -> int:
-        return await self._reserve((f"client:{client_id}", 60, self.settings.rate_limit_client_per_minute))
+        wait = await self._reserve((f"client:{client_id}", 60, self.settings.rate_limit_client_per_minute))
+        if wait < 0:
+            raise QuotaUnavailable
+        return wait
 
     async def provider_wait(self) -> int:
         return await self._reserve(

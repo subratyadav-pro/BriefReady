@@ -37,6 +37,10 @@ class ProviderRateLimited(ProviderError):
     pass
 
 
+class ProviderQuotaExhausted(ProviderError):
+    pass
+
+
 class ProviderTimeout(ProviderError):
     pass
 
@@ -122,7 +126,7 @@ class OpenAIProvider:
 
 async def post_completion(
     endpoint: str, headers: dict[str, str], payload: dict, *, timeout_seconds: float,
-    transport: httpx.AsyncBaseTransport | None, trust_env: bool = True,
+    transport: httpx.AsyncBaseTransport | None, trust_env: bool = True, gemini: bool = False,
 ) -> httpx.Response:
     try:
         async with httpx.AsyncClient(
@@ -140,6 +144,8 @@ async def post_completion(
     if retry_after is not None and not 1 <= retry_after <= 3600:
         retry_after = None
     if status == 429:
+        if gemini and _gemini_daily_quota(response):
+            raise ProviderQuotaExhausted("The Gemini usage quota was reached.", upstream_status=status)
         raise ProviderRateLimited(
             "The LLM provider rate limit was reached.", upstream_status=status, retry_after=retry_after,
         )
@@ -158,6 +164,29 @@ async def post_completion(
     if not response.is_success:
         raise ProviderUnavailable("The LLM provider returned an HTTP error.", upstream_status=status)
     return response
+
+
+def _gemini_daily_quota(response: httpx.Response) -> bool:
+    try:
+        envelope = response.json()
+    except ValueError:
+        return False
+    error = envelope.get("error") if isinstance(envelope, dict) else None
+    if not isinstance(error, dict) or error.get("status") != "RESOURCE_EXHAUSTED":
+        return False
+    details = error.get("details")
+    for detail in details if isinstance(details, list) else ():
+        if not isinstance(detail, dict) or detail.get("@type") != "type.googleapis.com/google.rpc.QuotaFailure":
+            continue
+        violations = detail.get("violations")
+        for violation in violations if isinstance(violations, list) else ():
+            if isinstance(violation, dict) and (
+                violation.get("quotaValue") in (0, "0")
+                or any("perday" in str(violation.get(field, "")).casefold()
+                       for field in ("quotaId", "quotaMetric"))
+            ):
+                return True
+    return False
 
 
 def gemini_schema(schema: dict) -> dict:
@@ -244,7 +273,7 @@ class GeminiProvider:
         response = await post_completion(
             f"{self.endpoint}/{self._model}:generateContent",
             {"x-goog-api-key": self._key.get_secret_value()}, payload,
-            timeout_seconds=timeout_seconds, transport=self._transport, trust_env=False,
+            timeout_seconds=timeout_seconds, transport=self._transport, trust_env=False, gemini=True,
         )
         try:
             raw = self._completion_text(response)

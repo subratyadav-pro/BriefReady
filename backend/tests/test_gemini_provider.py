@@ -12,6 +12,7 @@ from app.services.llm_provider import (
     GeminiProvider,
     InvalidProviderOutput,
     ProviderConfigurationError,
+    ProviderQuotaExhausted,
     ProviderRateLimited,
     ProviderRefused,
     ProviderTimeout,
@@ -96,6 +97,22 @@ def test_gemini_http_errors_do_not_expose_body(status, expected):
     with pytest.raises(expected) as error:
         complete(lambda request: httpx.Response(status, text="PRIVATE PROVIDER BODY"))
     assert "PRIVATE PROVIDER BODY" not in str(error.value)
+
+
+@pytest.mark.parametrize(("quota_id", "quota_value", "expected"), [
+    ("GenerateRequestsPerDayPerProjectPerModel-FreeTier", "20", ProviderQuotaExhausted),
+    ("GenerateRequestsPerMinutePerProjectPerModel-FreeTier", "4", ProviderRateLimited),
+    ("GenerateRequestsPerMinutePerProjectPerModel-FreeTier", "0", ProviderQuotaExhausted),
+])
+def test_gemini_distinguishes_exhausted_usage_from_short_rate_limits(quota_id, quota_value, expected):
+    payload = {"error": {"status": "RESOURCE_EXHAUSTED", "message": "PRIVATE PROVIDER BODY", "details": [{
+        "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+        "violations": [{"quotaId": quota_id, "quotaValue": quota_value}],
+    }]}}
+    with pytest.raises(expected) as error:
+        complete(lambda request: httpx.Response(429, json=payload, headers={"Retry-After": "15"}))
+    assert "PRIVATE PROVIDER BODY" not in str(error.value)
+    assert error.value.retry_after == (15 if expected is ProviderRateLimited else None)
 
 
 @pytest.mark.parametrize(("payload", "expected"), [

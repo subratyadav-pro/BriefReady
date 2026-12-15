@@ -3,8 +3,7 @@ import { sampleRequests } from '../data/sampleRequests.js';
 import { characterCount, inputError, REQUEST_LIMIT } from '../types/analysis.js';
 import { ErrorNotice } from './WorkspaceUI.jsx';
 
-export default function RequestForm({ text, onChange, onAnalyze, busy, analyzing, error, analyzed,
-  demoCodeRequired, demoCode, onDemoCodeChange }) {
+export default function RequestForm({ text, onChange, onAnalyze, busy, analyzing, error, analyzed }) {
   const [showEmpty, setShowEmpty] = useState(false);
   const field = useRef(null);
   const invalid = inputError(text, REQUEST_LIMIT, 'a short description of what you need');
@@ -21,11 +20,6 @@ export default function RequestForm({ text, onChange, onAnalyze, busy, analyzing
       {text && <button type="button" className="button button-quiet button-small" disabled={busy} onClick={() => { onChange(''); setShowEmpty(false); }}>Clear</button>}
     </div>
     <form onSubmit={(event) => { event.preventDefault(); submit(); }}>
-      {demoCodeRequired && <p>
-        <label htmlFor="demo-access-code">Demo access code</label>{' '}
-        <input id="demo-access-code" type="password" autoComplete="off" maxLength={128} disabled={busy}
-          value={demoCode} onChange={(event) => onDemoCodeChange(event.target.value)} />
-      </p>}
       <label className="sr-only" htmlFor="client-request">What would you like to build?</label>
       <textarea id="client-request" ref={field} value={text} rows={analyzed ? 4 : 6} disabled={busy}
         placeholder="For example, I need a website where customers can buy books."
