@@ -23,11 +23,16 @@ class ClarificationHistory:
 
         added_sources = []
         added_answers = []
+        latest = {entry.requirement_id: (entry.answer.strip(), entry.resolution) for entry in self.answers}
         for answer in answers:
             if answer.requirement_id not in requirement_ids:
                 raise ValueError("An answer must reference a current requirement.")
             if answer.question_id is not None and question_targets.get(answer.question_id) != answer.requirement_id:
                 raise ValueError("A linked question must belong to the answered requirement.")
+            value = (answer.answer.strip(), answer.resolution)
+            if latest.get(answer.requirement_id) == value:
+                continue
+            latest[answer.requirement_id] = value
             source = prepare_clarification(answer.answer)
             added_sources.append(source)
             added_answers.append(Clarification(

@@ -9,7 +9,8 @@ from ..config.decision_rules import DECISIONS
 from ..config.feature_rules import FEATURE_CONDITION, IMPLEMENTATION_SUBJECT, OPEN_CHOICE
 from ..config.settings import Settings
 from ..engine.ambiguity_detector import (
-    ANSWER_RECONCILIATION_REASON, CALENDAR_DATE, CONTRADICTION_REASON, MONEY, SUPERSEDES, TENTATIVE, VAGUE, deadline_values,
+    ANSWER_RECONCILIATION_REASON, CALENDAR_DATE, CONTRADICTION_REASON, MONEY, NEGATION, SUPERSEDES, TENTATIVE, VAGUE,
+    database_selection, deadline_values,
 )
 from ..engine.clarification_history import ClarificationHistory
 from ..engine.clarification_question_generator import conflict_options, payment_provider_choice
@@ -21,7 +22,7 @@ from ..engine.requirement_classifier import DIRECT_SUPPORT_REASON, OPPOSITE_STAT
 from ..engine.requirement_metadata import explicit_priority
 from ..schemas.analysis import (
     Analysis, Clarification, ConflictResolution, Origin, PriorityAssignment, PrioritySource,
-    Requirement, RequirementStatus, ReviewStatus,
+    Question, Requirement, RequirementStatus, ReviewStatus,
 )
 from ..schemas.extraction import CandidateBasis, CandidateQuote, RequirementCandidate
 from ..schemas.requests import RefineRequest, RequirementEdit
@@ -34,19 +35,38 @@ INTEGRATION_ANSWER = re.compile(
     rf"(?P<topic>{IMPLEMENTATION_SUBJECT})[.!]?", re.I,
 )
 OPEN_INTEGRATION_VALUE = re.compile(r"^(?:an?|any|some)\b|\b(?:or|and|suitable|preferred|whatever|undecided|unspecified)\b", re.I)
+UNCHANGED_SCOPE = re.compile(r"(?<=\.)\s+Keep (?:the )?(?:current )?scope unchanged\.?$", re.I)
+TECHNOLOGY = re.compile(
+    r"Use (?P<value>[A-Za-z][\w.+#-]*(?: [A-Za-z][\w.+#-]*){0,2}) for (?:the )?"
+    r"(?P<topic>frontend|backend|frontend framework|backend framework|database)[.!]?", re.I,
+)
+OWNER = re.compile(
+    r"(?:Project owner:\s*(?P<label>[^.!?;:]{1,65})|"
+    r"(?P<actor>[^.!?;:]{1,65}) (?:(?:will|must) (?:own|manage) (?:the |this )?project"
+    r"(?: and give final approval)?|is the project owner|owns the project))[.!]?", re.I,
+)
+OPEN_OWNER = re.compile(rf"(?:the )?project owner(?:ship)?\s+{OPEN_CHOICE}[.!]?", re.I)
+UNSPECIFIED_OWNER = re.compile(
+    r"^(?:a |an |any |someone\b|anyone\b|whoever\b|the owner$)|\b(?:or|and|unassigned|unknown|undecided)\b",
+    re.I,
+)
+AFFIRMATION = re.compile(r"(?:yes(?:,? (?:follow|keep) (?:it|that instruction))?|keep that instruction)[.!]?", re.I)
 
 
-def _is_direct_value(answer: Clarification) -> bool:
-    """Use rules only when the entire linked answer supplies one unqualified value."""
-    text = re.sub(r"^correction:\s*", "", answer.answer.strip(), flags=re.IGNORECASE)
+def _numeric_quote(answer: Clarification) -> str | None:
+    """Recover a single date or currency amount, retaining its exact source wording."""
+    quote = UNCHANGED_SCOPE.sub("", answer.answer.strip())
+    text = re.sub(r"^correction:\s*", "", quote, flags=re.IGNORECASE)
     text = text.removesuffix(".").strip()
     if answer.requirement_id == f"{SLOT_PREFIX}delivery_deadline":
-        value = re.sub(r"^(?:deliver (?:by|on)|(?:the )?(?:delivery )?deadline is)\s+", "", text, flags=re.IGNORECASE)
-        return bool(CALENDAR_DATE.fullmatch(value)) and any(year for year, _, _ in deadline_values(value))
+        value = re.sub(r"^(?:deliver (?:by|on)|(?:the )?(?:delivery )?deadline is)\s+", "", text, flags=re.I)
+        if CALENDAR_DATE.fullmatch(value) and any(year for year, _, _ in deadline_values(value)):
+            return quote
     if answer.requirement_id == f"{SLOT_PREFIX}budget":
-        value = re.sub(r"^(?:(?:the )?(?:project )?budget is|budget:)\s*", "", text, flags=re.IGNORECASE)
-        return bool(MONEY.fullmatch(value))
-    return False
+        value = re.sub(r"^(?:(?:the )?(?:project )?budget is|budget:)\s*", "", text, flags=re.I)
+        if MONEY.fullmatch(value):
+            return quote
+    return None
 
 
 def _citations(requirement: Requirement) -> list[CandidateQuote]:
@@ -176,11 +196,11 @@ def _structured_answer(
 ) -> Requirement | None:
     """Use the latest direct date/budget answer while retaining all answers as conflict context."""
     answer = answers[-1]
-    if not _is_direct_value(answer):
+    quote = _numeric_quote(answer)
+    if quote is None:
         return None
     selected = _reclassify(
-        item, answer.answer.strip(), history,
-        [CandidateQuote(source_id=answer.source_id, quote=answer.answer)],
+        item, quote, history, [CandidateQuote(source_id=answer.source_id, quote=quote)],
     )
     if selected.reason == DIRECT_SUPPORT_REASON:
         # A bare ISO date is one token but is sufficient when tied to the deadline.
@@ -189,7 +209,10 @@ def _structured_answer(
             "reason": "The linked answer directly specifies this decision.",
         })
     if selected.status == RequirementStatus.UNCLEAR:
-        citations = [*_citations(item), *_citations(selected)]
+        citations = [*_citations(item), *_citations(selected), *(
+            CandidateQuote(source_id=entry.source_id, quote=quote)
+            for entry in answers[:-1] if (quote := _numeric_quote(entry)) is not None
+        )]
         selected = selected.model_copy(update={
             "evidence": validate_evidence(citations, index_sources(history.sources)),
         })
@@ -227,7 +250,7 @@ def _resolve_conflict(item: Requirement, history: ClarificationHistory, answer: 
     same_scope = bool(command and any(
         prior.scope[1:4] == command.scope[1:4] for span in options if (prior := instruction(span.quote))
     ))
-    direct_value = item.category in (Category.TIMELINE, Category.BUDGET) and _is_direct_value(answer)
+    direct_value = item.category in (Category.TIMELINE, Category.BUDGET) and _numeric_quote(answer) is not None
     direct_provider = item.id == "decision:payment_provider" and payment_provider_choice(answer.answer)
     if not options or not (quote or (answer.resolution == ConflictResolution.CUSTOM
                                      and (same_scope or direct_value or direct_provider))):
@@ -266,6 +289,53 @@ def _specified_integration(
                and match["topic"].casefold() == selection["topic"].casefold() for span in item.evidence):
         return None
     return _reclassify(item, text, history, [CandidateQuote(source_id=answer.source_id, quote=answer.answer)])
+
+
+def _deterministic_answer(
+    item: Requirement, history: ClarificationHistory, answers: Sequence[Clarification],
+    question: Question | None,
+) -> Requirement | None:
+    latest = answers[-1]
+    if latest.resolution is not None:
+        return _resolve_conflict(item, history, latest)
+    if all(_numeric_quote(answer) is not None for answer in answers):
+        selected = _structured_answer(item, history, answers)
+        # The existing pipeline still sees explicit conflicts and can reconcile their context.
+        return selected if selected and not _conflict(selected) else None
+    if question is None or len(answers) != 1 or _conflict(item):
+        return None
+    text = latest.answer.strip()
+    if any(rule.search(text) for rule in (FEATURE_CONDITION, TENTATIVE, VAGUE, NEGATION)):
+        return None
+    quote = CandidateQuote(source_id=latest.source_id, quote=text)
+    if AFFIRMATION.fullmatch(text) and question.text.endswith("Should we follow that instruction or change it?"):
+        if len(item.evidence) != 1 or item.requirement.strip() != item.evidence[0].quote.strip():
+            return None
+        selected = _reclassify(item, item.requirement, history, [*_citations(item), quote])
+    else:
+        if selected := _specified_integration(item, None, history, answers):
+            return selected if selected.status == RequirementStatus.CONFIRMED else None
+        # A broadly worded question cannot authorize an unrelated new decision.
+        topics = {match["topic"].casefold() if (match := OPEN_INTEGRATION.fullmatch(span.quote.strip())) else ""
+                  for span in item.evidence}
+        open_database = len(topics) == 1 and all(topic.startswith("database") for topic in topics)
+        owner = OWNER.fullmatch(text) if item.id == f"{SLOT_PREFIX}responsibility_owner" else None
+        owns_project = owner and not UNSPECIFIED_OWNER.search(owner["label"] or owner["actor"])
+        technology = TECHNOLOGY.fullmatch(text)
+        direct_tech = technology and not OPEN_INTEGRATION_VALUE.search(technology["value"])
+        allowed = (owns_project and (
+            item.status == RequirementStatus.MISSING
+            or (item.evidence and all(OPEN_OWNER.fullmatch(span.quote.strip()) for span in item.evidence))
+        )) or (
+            item.category == Category.CONSTRAINTS_INTEGRATIONS
+            and ((open_database and database_selection(text))
+                 or (direct_tech and topics == {technology["topic"].casefold().removesuffix(" framework") + " framework"}))
+        ) or (item.status == RequirementStatus.MISSING and item.id == f"{SLOT_PREFIX}constraints_or_integrations"
+              and (direct_tech or database_selection(text)))
+        if not allowed:
+            return None
+        selected = _reclassify(item, text, history, [quote])
+    return selected if selected.status == RequirementStatus.CONFIRMED else None
 
 
 def _refresh_answered(
@@ -329,6 +399,7 @@ def _only_reinterprets_confirmed_evidence(
 def _reconcile(
     previous: Sequence[Requirement], current: Sequence[Requirement],
     history: ClarificationHistory, new_answers: Sequence[Clarification],
+    local_updates: dict[str, Requirement],
 ) -> tuple[Requirement, ...]:
     fresh = _bind_previous_ids(current, previous, new_answers)
     new_source_ids = frozenset(answer.source_id for answer in new_answers)
@@ -346,7 +417,12 @@ def _reconcile(
         answers = answers_by_id[old.id]
         prior_clarifications = linked_sources[old.id].intersection(span.source_id for span in old.evidence)
         if answers:
-            item = _refresh_answered(old, candidate, history, answers)
+            # A conflict found in a mixed batch takes precedence over a locally parsed answer.
+            direct = local_updates.get(old.id)
+            if direct is not None and (candidate is None or not _conflict(candidate) or answers[-1].resolution):
+                item = direct
+            else:
+                item = _refresh_answered(old, candidate, history, answers)
             if item.requirement != old.requirement or item.status != old.status:
                 item = item.model_copy(update={"review_status": ReviewStatus.PENDING})
         elif (
@@ -391,7 +467,15 @@ async def refine_analysis(
     if request.answers:
         history = history.record(request.answers, requirements=previous.requirements, questions=previous.questions)
         new_answers = history.answers[len(previous.clarifications):]
-        if all(answer.resolution is not None or _is_direct_value(answer) for answer in new_answers):
+        answers_by_id = defaultdict(list)
+        for answer in new_answers:
+            answers_by_id[answer.requirement_id].append(answer)
+        questions = {question.requirement_id: question for question in previous.questions}
+        local_updates = {
+            item.id: update for item in previous.requirements if item.id in answers_by_id
+            and (update := _deterministic_answer(item, history, answers_by_id[item.id], questions.get(item.id))) is not None
+        }
+        if local_updates.keys() == answers_by_id.keys():
             recomputed = DecisionAnalysis(
                 tuple(previous.requirements), category_rules(infer_project_context(history.sources)),
             )
@@ -399,7 +483,7 @@ async def refine_analysis(
             recomputed = await build_decisions(history, settings=settings, provider=provider)
             coverage_limited = coverage_limited or recomputed.coverage_limited
         requirements = _reconcile(
-            previous.requirements, recomputed.requirements, history, new_answers,
+            previous.requirements, recomputed.requirements, history, new_answers, local_updates,
         )
         categories = recomputed.categories
         incomplete = incomplete or recomputed.incomplete
