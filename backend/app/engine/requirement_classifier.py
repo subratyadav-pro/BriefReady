@@ -7,7 +7,7 @@ from ..config.categories import Category
 from ..config.feature_rules import FEATURE_CONDITION, MOBILE_DELIVERABLE
 from ..schemas.analysis import Clarification, Origin, Requirement, RequirementStatus, ReviewStatus, Source
 from ..schemas.extraction import CandidateBasis, CandidateQuote, RequirementCandidate
-from .ambiguity_detector import NEGATION, assess_ambiguity
+from .ambiguity_detector import NEGATION, assess_ambiguity, database_exclusion, database_value
 from .conflict_reconciliation import opposing_source_quotes
 from .evidence_validator import (
     decision_passages, enclosing_clause, index_sources, quoted_action_clause, shared_condition_quotes, validate_evidence,
@@ -42,6 +42,20 @@ def _opposite_statements(statement: str, sources: Sequence[Source]) -> list[Cand
         for clause in (source.text[start:end],)
         if bool(NEGATION.search(clause)) != negative
         and _contains(_words(NEGATION.sub("", clause)), proposition)
+    ]
+
+
+def _opposing_database_quotes(statement: str, sources: Sequence[Source]) -> list[CandidateQuote]:
+    text = statement.strip()
+    selected, excluded = database_value(text), database_exclusion(text)
+    if not (selected or excluded):
+        return []
+    opposing = database_exclusion if selected else database_value
+    value = selected or excluded
+    return [
+        CandidateQuote(source_id=source.source_id, quote=quote)
+        for source in sources for start, end in decision_passages(source.text)
+        if opposing(quote := source.text[start:end].strip()) == value
     ]
 
 
@@ -86,10 +100,14 @@ def classify_candidate(
         payment_conflict = conflicting_payment_evidence([
             source for source in sources if clarification_links.get(source.source_id, requirement_id) == requirement_id
         ])
-    opposite = payment_conflict or (
-        opposing_source_quotes(candidate, evidence, source_index, clarification_links)
-        if candidate.category == Category.FUNCTIONAL_FEATURES else []
-    )
+    opposite = payment_conflict
+    if not opposite and candidate.category == Category.FUNCTIONAL_FEATURES:
+        opposite = opposing_source_quotes(candidate, evidence, source_index, clarification_links)
+    elif candidate.category == Category.CONSTRAINTS_INTEGRATIONS:
+        opposite = _opposing_database_quotes(
+            candidate.statement, [source for source in sources
+                                  if clarification_links.get(source.source_id, requirement_id) == requirement_id],
+        )
     shared_conditions = []
     if candidate.category == Category.FUNCTIONAL_FEATURES:
         shared_conditions = [

@@ -8,6 +8,7 @@ from decimal import Decimal
 
 from ..config.categories import Category
 from ..config.feature_rules import CONDITIONAL_PREFIX, FEATURE_CONDITION, OPEN_IMPLEMENTATION, bare_capability
+from ..config.technology_choices import technology_selection
 from ..schemas.analysis import Evidence, Source, SourceKind
 from ..schemas.extraction import RequirementCandidate
 from .conflict_reconciliation import UNVERIFIED_CONFLICT_WARNING
@@ -30,6 +31,7 @@ NEGATION = re.compile(
     r"\b(?:no|never|not|without|exclude[sd]?|prohibit(?:ed|s)?)\b|n['’]t\b", re.IGNORECASE,
 )
 COORDINATED_SUFFIX = re.compile(r"(?:,\s*(?:and\s+)?|\s+and\s+)$", re.I)
+ALTERNATIVE_VALUES = re.compile(r"\b(?:or|either)\b", re.I)
 SHARED_QUALIFIER = re.compile(r"\b(?:only|except|before|after|when|until|either|neither|without)\b", re.I)
 DEVICE_CAPABILITY = re.compile(
     r"(?:work|run|operate|function|display) on (?:mobile phones?|phones?|smartphones?|tablets?|mobile devices?|small screens?)|be responsive",
@@ -72,6 +74,7 @@ DATABASE_SELECTION = re.compile(
     r"(PostgreSQL|Postgres|MySQL|SQLite|MariaDB|MongoDB|Microsoft SQL Server)"
     r"(?:\s+(?:as|for) (?:the|our) database)?[.!]?$", re.I,
 )
+DATABASE_LABEL = re.compile(r"^database(?: engine)?\s*:\s*(?P<value>.+)$", re.I)
 INSTALLMENT = re.compile(r"^\s*(?:before|after|upon|on)\s+\S", re.I)
 BUDGET_POLICY = re.compile(r"\b(?:excluded from the (?:\w+ )?budget|without written (?:\w+ )?approval)\b", re.I)
 FIXED_DEADLINE_POLICY = re.compile(r"\b(?:final )?(?:delivery |deployment )?deadline is fixed\b", re.I)
@@ -162,15 +165,36 @@ def database_selection(text: str) -> str | None:
     return "postgresql" if value == "postgres" else value
 
 
+def database_exclusion(text: str) -> str | None:
+    return database_selection(text[7:]) if text.casefold().startswith("do not use ") else None
+
+
+def database_value(text: str) -> str | None:
+    """Recognize equivalent database assertions without changing their established IDs."""
+    text = text.strip().lstrip("-*• ")
+    if label := DATABASE_LABEL.fullmatch(text):
+        return database_selection("Use " + label["value"])
+    return database_selection(text)
+
+
 def integration_choice(text: str) -> tuple[str, str] | None:
     """Return the role and named service only for a direct provider selection."""
     if value := database_selection(text):
         return "database", value
+    if selection := technology_selection(text):
+        role, value, open_choice = selection
+        return None if open_choice else (role, value.casefold())
     match = INTEGRATION_SELECTION.fullmatch(text.strip().lstrip("-*• "))
     if not match or any(pattern.search(text) for pattern in (VAGUE, TENTATIVE, NEGATION, FEATURE_CONDITION)):
         return None
     role = " ".join(match["role"].casefold().removeprefix("the ").split())
     return role, match["value"].casefold()
+
+
+def _scoped_integration_choice(text: str) -> tuple[str, str] | None:
+    if value := database_value(text):
+        return "database", value
+    return integration_choice(text)
 
 
 def _value_conflict(values: set, category: Category) -> bool:
@@ -239,6 +263,9 @@ def assess_ambiguity(
         decision = "deadline" if is_timeline else "budget"
         proposed = parse(candidate.statement)
         cited = set().union(*(parse(clause) for _, clause in clauses))
+        proposed_alternatives = any(ALTERNATIVE_VALUES.search(text) and len(parse(text)) > 1 for text in texts)
+        if proposed_alternatives:
+            issues.append(f"Choose one {decision} from the stated alternatives.")
         # Month/day without a year is insufficient for a calendar commitment.
         specific_date = not is_timeline or duration or any(value[0] for value in proposed)
         if not proposed or not cited or not specific_date:
@@ -257,6 +284,8 @@ def assess_ambiguity(
             observed = parse(clause)
             if not observed:
                 continue
+            if len(observed) > 1 and ALTERNATIVE_VALUES.search(clause):
+                continue
             if (
                 source.kind == SourceKind.CLARIFICATION
                 and (source.source_id in linked_source_ids or label.search(clause))
@@ -272,16 +301,18 @@ def assess_ambiguity(
             values.update(observed)
         if corrected:
             conflict = False
-        if (len(values) > 1 if duration else _value_conflict(values, candidate.category)) or (values and not proposed <= values):
+        if (len(values) > 1 if duration else _value_conflict(values, candidate.category)) or (
+            values and not proposed_alternatives and not proposed <= values
+        ):
             conflict = True
         if is_timeline and any(FEATURE_CONDITION.search(text) for text in texts):
             issues.append("The schedule depends on a condition that is still open.")
 
     elif candidate.category not in (Category.TIMELINE, Category.BUDGET):
-        if candidate.category == Category.CONSTRAINTS_INTEGRATIONS and (choice := integration_choice(candidate.statement)):
+        if candidate.category == Category.CONSTRAINTS_INTEGRATIONS and (choice := _scoped_integration_choice(candidate.statement)):
             selections = {value for source in sources.values() if source.kind == SourceKind.ORIGINAL
                           or source.source_id in linked_source_ids for clause in CLAUSE_BREAK.split(source.text)
-                          if (selection := integration_choice(clause)) and selection[0] == choice[0]
+                          if (selection := _scoped_integration_choice(clause)) and selection[0] == choice[0]
                           for value in (selection[1],)}
             conflict |= len(selections) > 1
         linked_answers = {
