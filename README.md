@@ -218,6 +218,7 @@ Offline replay preserved all 128 labeled bookstore source units, all 61 dense-pr
 - The backend validates source text, quotations, model output, and request size. For live analysis, the external AI provider processes the request and relevant answers. The workspace shows that disclosure before submission. Use synthetic or anonymized text for demos.
 - Project state stays in the active tab, with no permanent application database. Copy or download what you need before refreshing. Provider data-use terms still apply.
 - Exact quotations establish which words appeared in the source. Human review is necessary for meaning, implied conditions, and incomplete extraction.
+- A local coverage check looks for explicit dates, amounts, named technical choices, project owners, exclusions and acceptance checks that extraction missed. It uses the original wording and the existing evidence rules. Conditional choices and alternatives remain open, and an assessment can still be incomplete.
 - CORS controls browser origins. The public workspace accepts anonymous requests. Redis enforces per-connection and shared provider limits across backend restarts. When the daily allowance is exhausted, the workspace offers to keep editing or open the offline example.
 
 ## Deployment

@@ -18,6 +18,7 @@ from .conflict_reconciliation import UNVERIFIED_CONFLICT_WARNING, instruction, v
 from .evidence_validator import enclosing_clause, index_sources
 from .missing_decision_analyser import SLOT_PREFIX
 from .requirement_classifier import OPPOSITE_STATEMENT_REASON
+from .source_assertions import named_project_owner
 
 CATEGORY_ORDER = {category: index for index, category in enumerate(Category)}
 CONFLICT_REASONS = (ANSWER_RECONCILIATION_REASON, CONTRADICTION_REASON, OPPOSITE_STATEMENT_REASON)
@@ -68,6 +69,10 @@ def conflict_options(requirement: Requirement, sources: Mapping[str, Source]) ->
         if requirement.id == "decision:payment_provider":
             first_provider, second_provider = (payment_provider_choice(span.quote) for span in (first, second))
             if first_provider and second_provider and first_provider != second_provider:
+                return first, second
+        if requirement.id == "decision:responsibility_owner":
+            one, two = (named_project_owner(span.quote) for span in (first, second))
+            if one and two and one != two:
                 return first, second
         if plain and requirement.category in (Category.TIMELINE, Category.BUDGET):
             left, right = (numeric_dimension(requirement.category, span.quote) for span in (first, second))
