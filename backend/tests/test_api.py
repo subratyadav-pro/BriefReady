@@ -812,7 +812,7 @@ def test_recovers_conflict_and_asks_specific_questions_without_duplicate_confirm
 
 
 @pytest.mark.parametrize(("upstream", "status", "code", "stage"), [
-    (503, 502, "provider_unavailable", "unspecified"),
+    (503, 503, "provider_unavailable", "unspecified"),
     (429, 429, "rate_limited", "unspecified"),
     (504, 504, "provider_timeout", "unspecified"),
     (413, 502, "provider_payload_too_large", "unspecified"),
@@ -892,7 +892,8 @@ def test_gemini_refine_failure_retry_and_config(monkeypatch, caplog, upstream, s
     }]
 
 
-def test_college_library_analysis_from_mocked_compact_gemini_output(monkeypatch):
+@pytest.mark.parametrize("outage", [False, True])
+def test_college_library_analysis_from_mocked_compact_gemini_output(monkeypatch, outage):
     text = (
         "Build a college library management website where students can search books and librarians "
         "can manage inventory and borrowing records. Use React, FastAPI and PostgreSQL. The fixed "
@@ -909,6 +910,8 @@ def test_college_library_analysis_from_mocked_compact_gemini_output(monkeypatch)
         assert "statement" not in schema["RequirementCandidate"]["properties"]
         source, = json.loads(body["contents"][0]["parts"][0]["text"])["sources"]
         assert source["text"] == text
+        if outage and len(calls) == 1:
+            return Response(503, text="PRIVATE GEMINI ERROR BODY", headers={"Retry-After": "31"})
         output = {"candidates": [{
             "category": category, "basis": "explicit", "ambiguity": None, "potential_conflict": None,
             "ambiguity_scope": None, "evidence": [{"source_id": source["source_id"], "quote": quote}],
@@ -927,6 +930,12 @@ def test_college_library_analysis_from_mocked_compact_gemini_output(monkeypatch)
     provider = GeminiProvider(settings, transport=MockTransport(response))
     monkeypatch.setitem(app.dependency_overrides, get_settings, lambda: settings)
     monkeypatch.setitem(app.dependency_overrides, get_provider, lambda: provider)
+    if outage:
+        failed = asyncio.run(request_api("POST", "/api/analyze", json={"request_text": text}))
+        assert (failed.status_code, failed.json()["error"]["code"]) == (503, "provider_unavailable")
+        assert failed.headers["Retry-After"] == "31"
+        assert failed.headers["X-Request-ID"] and failed.headers["X-Analysis-Quality"] == "failed"
+        assert "PRIVATE" not in failed.text and len(calls) == 1
     plan = analyze(text)
     decisions = {item.id: item for item in plan.requirements}
     for key in ("budget", "delivery_deadline"):
@@ -934,7 +943,7 @@ def test_college_library_analysis_from_mocked_compact_gemini_output(monkeypatch)
     for item in plan.requirements:
         for evidence in item.evidence:
             assert text[evidence.start:evidence.end] == evidence.quote
-    assert plan.snapshot_token and len(calls) == 1
+    assert plan.snapshot_token and len(calls) == (2 if outage else 1)
 
 
 @pytest.mark.parametrize(("text", "key", "answer"), [

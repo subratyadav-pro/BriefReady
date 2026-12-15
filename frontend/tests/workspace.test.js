@@ -285,3 +285,16 @@ test('provider outage, Render wakeup, and Redis failure are not quota exhaustion
       && expected.test(error.message) && error.availableAfter === undefined);
   }
 });
+
+test('upstream outage includes safe retry guidance without showing quota exhaustion', async () => {
+  const client = createBriefReadyClient('https://example.onrender.com', async () =>
+    Response.json({ error: { code: 'provider_unavailable', message: 'private upstream content' } }, {
+      status: 503, headers: { 'Retry-After': '31' },
+    }));
+  await assert.rejects(client.analyze('Build a website'), (error) => {
+    assert.equal(error.code, 'provider_unavailable');
+    assert.match(error.message, /temporarily unavailable.*31 seconds.*work is still here/);
+    assert.doesNotMatch(error.message, /private upstream content/);
+    return true;
+  });
+});

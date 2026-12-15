@@ -59,8 +59,10 @@ export function createBriefReadyClient(baseUrl = apiBaseUrl, fetchRequest = glob
       const knownDelay = Number.isInteger(delay) && delay >= 1 && delay <= 86_400;
       const waking = !data && /^https:\/\/[a-z0-9-]+\.onrender\.com\/?$/i.test(baseUrl)
         && [502, 503, 504].includes(response.status);
+      const timedPrefix = code === 'provider_unavailable' ? 'Live AI is temporarily unavailable.'
+        : code === 'client_rate_limited' ? 'Too many requests from this connection.' : 'Live checks are temporarily busy.';
       const timedMessage = knownDelay && (response.status === 429 || code === 'provider_unavailable')
-        ? `${code === 'client_rate_limited' ? 'Too many requests from this connection.' : 'Live checks are temporarily busy.'} Try again in ${waitFor(delay)}. Your work is still here.`
+        ? `${timedPrefix} Try again in ${waitFor(delay)}. Your work is still here.`
         : '';
       const message = waking
         ? 'The server may be waking up. Wait a moment and try again. Your work is still here.'
