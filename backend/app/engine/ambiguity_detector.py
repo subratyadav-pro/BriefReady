@@ -67,6 +67,11 @@ PRIMARY_BUDGET = re.compile(r"(?:(?:project|total|fixed|overall|development)\s*)
 INTEGRATION_SELECTION = re.compile(
     r"(?P<role>[\w -]{1,60}?)\s+(?:provider|service|gateway|processor)\s*:\s*(?P<value>[A-Z][\w-]*(?: [A-Z][\w-]*){0,2})[.!]?"
 )
+DATABASE_SELECTION = re.compile(
+    r"^(?:use|(?:the )?(?:application|app|system|website|project) (?:must|shall|will) use)\s+"
+    r"(PostgreSQL|Postgres|MySQL|SQLite|MariaDB|MongoDB|Microsoft SQL Server)"
+    r"(?:\s+(?:as|for) (?:the|our) database)?[.!]?$", re.I,
+)
 INSTALLMENT = re.compile(r"^\s*(?:before|after|upon|on)\s+\S", re.I)
 BUDGET_POLICY = re.compile(r"\b(?:excluded from the (?:\w+ )?budget|without written (?:\w+ )?approval)\b", re.I)
 FIXED_DEADLINE_POLICY = re.compile(r"\b(?:final )?(?:delivery |deployment )?deadline is fixed\b", re.I)
@@ -149,8 +154,18 @@ def numeric_dimension(category: Category, text: str) -> str:
     return "primary"
 
 
+def database_selection(text: str) -> str | None:
+    match = DATABASE_SELECTION.fullmatch(text.strip().lstrip("-*• "))
+    if not match:
+        return None
+    value = match[1].casefold()
+    return "postgresql" if value == "postgres" else value
+
+
 def integration_choice(text: str) -> tuple[str, str] | None:
     """Return the role and named service only for a direct provider selection."""
+    if value := database_selection(text):
+        return "database", value
     match = INTEGRATION_SELECTION.fullmatch(text.strip().lstrip("-*• "))
     if not match or any(pattern.search(text) for pattern in (VAGUE, TENTATIVE, NEGATION, FEATURE_CONDITION)):
         return None

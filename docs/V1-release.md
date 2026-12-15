@@ -78,6 +78,8 @@ The bookstore retest covers analysis on one synthetic request. Earlier refinemen
 
 RC4 retains indexed extraction for detailed requests and distinguishes project commitments from data fields inside the software. It compares deadlines, budgets, and provider choices within the same scoped decision. The V1 feature scope is frozen.
 
+The public-access follow-up recovers directly stated database selections from exact source text when extraction omits them. Competing selections remain unclear, and conditional references do not establish a confirmed selection.
+
 The final live test used one Gemini 3.5 Flash-Lite Free Tier request on an independently labeled 616-character equipment-loan specification. Repairs and retries were disabled. Gemini finished with `STOP` after 1,212 input and 1,264 output tokens. BriefReady returned HTTP 200 in 4.479 seconds. The response contained ten confirmed decisions, one missing decision, no unclear or unsupported decisions, and 10/10 exact evidence spans. The signed snapshot verified. Project ownership had no attached evidence and generated the only question. Readiness was 89% and decision progress was 91%.
 
 | Offline replay | Result |
