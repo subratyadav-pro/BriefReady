@@ -583,11 +583,11 @@ def test_invalid_provider_output_is_not_fabricated(offline_provider):
     assert "PRIVATE" not in response.text
 
 
-def test_missing_credentials_are_generic(monkeypatch):
+def test_missing_credentials_have_sanitized_configuration_error(monkeypatch):
     monkeypatch.setitem(app.dependency_overrides, get_provider, lambda: None)
     response = asyncio.run(request_api("POST", "/api/analyze", json={"request_text": "Build a site."}))
     assert response.status_code == 502
-    assert response.json()["error"]["code"] == "provider_unavailable"
+    assert response.json()["error"]["code"] == "provider_configuration_error"
 
 
 def test_realistic_refinement_body_and_session_limit():
@@ -817,6 +817,7 @@ def test_recovers_conflict_and_asks_specific_questions_without_duplicate_confirm
     (504, 504, "provider_timeout", "unspecified"),
     (413, 502, "provider_payload_too_large", "unspecified"),
     (400, 502, "provider_request_rejected", "unspecified"),
+    ("invalid key", 502, "provider_configuration_error", "unspecified"),
     ("transport timeout", 504, "provider_timeout", "transport"),
     ("invalid evidence", 502, "provider_invalid_output", "evidence"),
     ("truncated output", 502, "provider_invalid_output", "output_limit"),
@@ -834,6 +835,10 @@ def test_gemini_refine_failure_retry_and_config(monkeypatch, caplog, upstream, s
         if len(calls) == 2:
             if isinstance(upstream, int):
                 return Response(upstream, text="PRIVATE UPSTREAM BODY", headers={"Retry-After": "31"})
+            if upstream == "invalid key":
+                return Response(400, json={"error": {"status": "INVALID_ARGUMENT", "message": "PRIVATE UPSTREAM BODY",
+                    "details": [{"@type": "type.googleapis.com/google.rpc.ErrorInfo", "domain": "googleapis.com",
+                                 "reason": "API_KEY_INVALID"}]}})
             if upstream == "transport timeout":
                 raise ReadTimeout("PRIVATE TRANSPORT DETAIL", request=request)
             if upstream == "truncated output":
@@ -885,6 +890,51 @@ def test_gemini_refine_failure_retry_and_config(monkeypatch, caplog, upstream, s
         "source_id": refinement_data["sources"][-1]["source_id"],
         "requirement_id": "decision:delivery_deadline",
     }]
+
+
+def test_college_library_analysis_from_mocked_compact_gemini_output(monkeypatch):
+    text = (
+        "Build a college library management website where students can search books and librarians "
+        "can manage inventory and borrowing records. Use React, FastAPI and PostgreSQL. The fixed "
+        "development budget is INR 25,000, and the final delivery deadline is 15 February 2027."
+    )
+    settings = Settings(_env_file=None, llm_provider="gemini", gemini_api_key="synthetic-key", llm_max_attempts=1)
+    calls = []
+
+    def response(request):
+        calls.append(request)
+        body = json.loads(request.content)
+        schema = body["generationConfig"]["responseJsonSchema"]["$defs"]
+        assert schema["CandidateBasis"]["enum"] == ["explicit"]
+        assert "statement" not in schema["RequirementCandidate"]["properties"]
+        source, = json.loads(body["contents"][0]["parts"][0]["text"])["sources"]
+        assert source["text"] == text
+        output = {"candidates": [{
+            "category": category, "basis": "explicit", "ambiguity": None, "potential_conflict": None,
+            "ambiguity_scope": None, "evidence": [{"source_id": source["source_id"], "quote": quote}],
+        } for category, quote in (
+            ("deliverables", "Build a college library management website"),
+            ("functional_features", "students can search books"),
+            ("functional_features", "librarians can manage inventory and borrowing records"),
+            ("constraints_integrations", "Use React, FastAPI and PostgreSQL."),
+            ("budget", "The fixed development budget is INR 25,000"),
+            ("timeline", "the final delivery deadline is 15 February 2027."),
+        )]}
+        return Response(200, json={"candidates": [{"finishReason": "STOP", "content": {
+            "parts": [{"text": json.dumps(output)}],
+        }}]})
+
+    provider = GeminiProvider(settings, transport=MockTransport(response))
+    monkeypatch.setitem(app.dependency_overrides, get_settings, lambda: settings)
+    monkeypatch.setitem(app.dependency_overrides, get_provider, lambda: provider)
+    plan = analyze(text)
+    decisions = {item.id: item for item in plan.requirements}
+    for key in ("budget", "delivery_deadline"):
+        assert decisions["decision:" + key].status == "confirmed"
+    for item in plan.requirements:
+        for evidence in item.evidence:
+            assert text[evidence.start:evidence.end] == evidence.quote
+    assert plan.snapshot_token and len(calls) == 1
 
 
 @pytest.mark.parametrize(("text", "key", "answer"), [
