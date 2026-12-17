@@ -206,6 +206,8 @@ npm test
 npm run build
 ```
 
+The V1 release candidate passed **495 offline checks** on December 17, 2026, with zero failures or skips. The run included 412 backend tests and 21 frontend tests. Both connected and offline-only production builds passed their bundle scans. The frozen 32-scenario extraction benchmark measured 72.3% precision, 100% recall, and 84.0% F1 with a mocked provider. [V1 release verification](docs/V1-release.md#v1-release-verification)
+
 The RC4 suite passed **436 offline checks**, including **361 backend tests and 18 frontend tests**, with **zero failures or skips**. Both live-capable and offline-only production builds passed. The checks covered browser workflows, captured provider responses, prior-analysis preservation, and signed snapshot integrity.
 
 The final acceptance test used one Gemini Free Tier request on a frozen 616-character equipment-loan specification. It returned HTTP 200 in **4.479 seconds** with no truncation. The result matched all **10 confirmed decisions** and **10/10 exact evidence spans**, verified the signed snapshot, and classified project ownership as missing with no evidence attached. It asked one ownership question and reported **89% readiness** and **91% decision progress**.
@@ -218,6 +220,7 @@ Offline replay preserved all 128 labeled bookstore source units, all 61 dense-pr
 - The backend validates source text, quotations, model output, and request size. For live analysis, the external AI provider processes the request and relevant answers. The workspace shows that disclosure before submission. Use synthetic or anonymized text for demos.
 - Project state stays in the active tab, with no permanent application database. Copy or download what you need before refreshing. Provider data-use terms still apply.
 - Exact quotations establish which words appeared in the source. Human review is necessary for meaning, implied conditions, and incomplete extraction.
+- A local coverage check looks for explicit dates, amounts, named technical choices, project owners, exclusions and acceptance checks that extraction missed. It uses the original wording and the existing evidence rules. Conditional choices and alternatives remain open, and an assessment can still be incomplete.
 - CORS controls browser origins. The public workspace accepts anonymous requests. Redis enforces per-connection and shared provider limits across backend restarts. When the daily allowance is exhausted, the workspace offers to keep editing or open the offline example.
 
 ## Deployment

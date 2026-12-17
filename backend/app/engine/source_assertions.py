@@ -2,11 +2,16 @@
 
 import re
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from ..config.decision_rules import CONTENT_MATERIAL
 from ..config.categories import Category
 from ..config.feature_rules import FEATURE_CONDITION, MOBILE_DELIVERABLE, PAYMENT_ASSERTION, feature_directive
-from .ambiguity_detector import CALENDAR_DATE, NEGATION, TENTATIVE, deadline_values, numeric_dimension
+from ..config.technology_choices import technology_selection
+from .ambiguity_detector import (
+    CALENDAR_DATE, DATABASE_LABEL, MONEY, NEGATION, TENTATIVE, budget_values, database_exclusion, database_value,
+    deadline_values, numeric_dimension,
+)
 from .evidence_validator import CLAUSE_BREAK
 
 CONTENT_ACTOR = r"(?:(?:the |our )?(?:client|customer|owner|developer|team|marketing team)|I|we)\b"
@@ -25,6 +30,83 @@ DECISION_SUMMARY = re.compile(
     r"all (?:requirements|decisions)\b[^.!?;]{0,180}\b(?:stated|listed|described) above "
     r"(?:are|have been) approved(?: by [\w -]{1,65})?)[.!]?$", re.I,
 )
+REFERENCE = re.compile(r"^(?:background|example|illustration|for comparison|reference only)\s*:", re.I)
+DATE_LABEL = re.compile(r"^(?:[\w -]{0,65}\b)?deadline\s*:\s*(?P<date>.+?)[.!]?$", re.I)
+BUDGET_LABEL = re.compile(r"^(?:(?:the )?(?:fixed |overall |total )?(?:project |development )?budget)\s*:\s*", re.I)
+INSTALLMENT_ASSERTION = re.compile(rf"^{MONEY.pattern}\s+(?:after|before|upon|on)\s+(?:the )?"
+                                   r"(?:handover|sign[ -]?off|acceptance|kickoff|delivery)[.!]?$", re.I)
+OWNER_LABEL = re.compile(r"^project owner\s*:\s*(?P<owner>[^.!?;:]{2,65})[.!]?$", re.I)
+OWNER_ASSERTION = re.compile(
+    r"^(?P<owner>[^.!?;:]{2,65}) (?:is the project owner|will own the project(?: and give final approval)?)[.!]?$", re.I,
+)
+UNKNOWN_OWNER = re.compile(r"^(?:a |an |any |the owner$)|\b(?:TBD|unknown|someone|whoever|undecided|or)\b", re.I)
+MEASURED_RESPONSE = re.compile(
+    r"^(?:the )?[\w -]{1,65} (?:must|shall) (?:load|respond|finish|complete)"
+    r"\s+(?:within|in less than|in at most|under)\s+\d+(?:\.\d+)?\s+(?:ms|milliseconds?|seconds?|minutes?)[.!]?$", re.I,
+)
+SCOPE_EXCLUSION = re.compile(
+    r"^(?:out of scope\s*:\s*|(?:the )?first release excludes\s+)[^.!?;]{2,180}[.!]?$", re.I,
+)
+ACCEPTANCE_ASSERTION = re.compile(
+    r"^acceptance criteria\s*:\s*(?:process|handle|complete|pass|support|return|produce|display)\s+"
+    r"[^.!?;]{0,120}\b\d+\b[^.!?;]{0,100}[.!]?$", re.I,
+)
+
+
+@dataclass(frozen=True)
+class SourceCommitment:
+    category: Category
+    slot: str | None
+    uncertain: bool = False
+    exclusion: bool = False
+
+
+def is_reference_passage(text: str) -> bool:
+    return bool(REFERENCE.match(text.strip().lstrip("-*• ")))
+
+
+def named_project_owner(text: str) -> str | None:
+    match = OWNER_LABEL.fullmatch(text) or OWNER_ASSERTION.fullmatch(text)
+    if match and not UNKNOWN_OWNER.search(match["owner"]) and not any(
+        rule.search(text) for rule in (FEATURE_CONDITION, TENTATIVE, NEGATION)
+    ):
+        return match["owner"].casefold().removeprefix("the ").strip()
+    return None
+
+
+def audited_commitment(passage: str) -> SourceCommitment | None:
+    """Recover only complete declarations with an identifiable project role."""
+    text = passage.strip().lstrip("-*• ")
+    if not text or len(text) > 280 or text.endswith("?") or is_reference_passage(text):
+        return None
+    qualified = any(rule.search(text) for rule in (FEATURE_CONDITION, TENTATIVE))
+    if tech := technology_selection(text):
+        return SourceCommitment(Category.CONSTRAINTS_INTEGRATIONS, "constraints_or_integrations", tech[2] or qualified)
+    if DATABASE_LABEL.fullmatch(text) and database_value(text):
+        return SourceCommitment(Category.CONSTRAINTS_INTEGRATIONS, "constraints_or_integrations")
+    if database_exclusion(text):
+        return SourceCommitment(Category.CONSTRAINTS_INTEGRATIONS, None, exclusion=True)
+    if named_project_owner(text):
+        return SourceCommitment(Category.RESPONSIBILITIES_CONTENT, "responsibility_owner")
+    if SCOPE_EXCLUSION.fullmatch(text):
+        return SourceCommitment(Category.OBJECTIVE_SCOPE, "scope", qualified, exclusion=True)
+    if ACCEPTANCE_ASSERTION.fullmatch(text):
+        return SourceCommitment(Category.ACCEPTANCE_CRITERIA, "acceptance_criteria", qualified)
+    if (label := DATE_LABEL.fullmatch(text)) and CALENDAR_DATE.fullmatch(label["date"]) and any(
+        year for year, _, _ in deadline_values(label["date"])
+    ):
+        return SourceCommitment(Category.TIMELINE, "delivery_deadline" if numeric_dimension(
+            Category.TIMELINE, text
+        ) == "primary" else None)
+    if label := BUDGET_LABEL.match(text):
+        value = text[label.end():].rstrip(".! ")
+        if MONEY.fullmatch(value):
+            return SourceCommitment(Category.BUDGET, "budget")
+        if len(budget_values(value)) > 1 and re.search(r"\bor\b", value, re.I):
+            return SourceCommitment(Category.BUDGET, "budget", uncertain=True)
+    if INSTALLMENT_ASSERTION.fullmatch(text):
+        return SourceCommitment(Category.BUDGET, None)
+    return None
 
 
 def required_pages_evidence(text: str) -> bool:

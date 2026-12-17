@@ -28,7 +28,6 @@ def decisions(result):
     ("Use SQLite for the database.", RequirementStatus.CONFIRMED),
     ("Use PostgreSQL. Use MySQL.", RequirementStatus.UNCLEAR),
     ("Maybe use PostgreSQL.", None),
-    ("Do not use PostgreSQL.", None),
     ("Use PostgreSQL if the hosting team approves.", None),
     ("The form has a PostgreSQL checkbox.", None),
 ])
@@ -57,6 +56,18 @@ def test_keeps_both_conflicting_database_choices_when_model_omits_one():
     item, = [item for item in result.requirements if item.category == Category.CONSTRAINTS_INTEGRATIONS]
     assert item.status == RequirementStatus.UNCLEAR
     assert [span.quote for span in item.evidence] == [first, second]
+
+
+def test_explicit_database_exclusion_does_not_select_a_database():
+    source = prepare_original("Build a seed library website. Do not use PostgreSQL.")
+    result = analyse_missing_decisions([], [source])
+    technical = [row for row in result.requirements if row.category == Category.CONSTRAINTS_INTEGRATIONS]
+    exclusion = next(row for row in technical if row.status == RequirementStatus.CONFIRMED)
+    assert exclusion.requirement == "Do not use PostgreSQL."
+    assert exclusion.scope_priority.value == "out_of_scope"
+    assert next(row for row in technical if row.id == "decision:constraints_or_integrations").status == RequirementStatus.MISSING
+    category = next(row for row in calculate_readiness(result).categories if row.category == Category.CONSTRAINTS_INTEGRATIONS)
+    assert not category.resolved
 
 
 def test_commerce_keeps_confirmed_unclear_and_missing_distinct(sample_requests):
