@@ -107,9 +107,13 @@ V1.0.0 tags the application commit `13383d230a5d0dacc24007941767fd447632983f`. V
 
 Hosted checks returned HTTP 413 for an oversized request, HTTP 200 for a provider-free clarification on a valid signed assessment, HTTP 400 for a tampered snapshot, and HTTP 429 for the client rate limit. The clarification preserved the analysis ID, advanced the revision, and retained exact evidence. Six hosted browser checks covered desktop, tablet and mobile layouts, draft preservation, the offline example, the quota dialog and provider-outage messaging. The last two responses were simulated. A separate offline verification passed 21 tests covering Redis quota accounting, concurrency, failure behavior, and source evidence. No live Gemini requests were made during final acceptance. Live Gemini quota exhaustion and end-to-end analysis were outside this release check.
 
-## V1.0.1 candidate
+## V1.0.1 acceptance
 
-The V1.0.1 candidate passed 504 offline checks with zero failures or skips. Both production builds and bundle scans passed. Mocked tests verified that a transient provider failure can recover within the request budget, that a long retry hint prevents an early retry, and that a retry must reserve its own Redis quota slot. The provider-free app starter and outage plan preserve exact evidence and display a partial-analysis warning. Hosted acceptance is required before publishing the patch.
+V1.0.1 uses application commit `1a09442e1e0f39045342a7255a1e32408e2bf5f0`. It passed 504 offline checks with zero failures or skips, 150 post-merge checks, and both production builds and bundle scans. Mocked tests verified short transient retries, long retry hints, independent Redis reservations for retries, outage fallback, and fail-closed behavior when Redis is unavailable.
+
+On December 17, 2026, the exact request “i want to make an app” returned HTTP 200 in 0.89 seconds through the provider-free path. It produced six starter questions, preserved the source wording, and showed a limited plan without a readiness score in the workspace. One authorized synthetic live analysis returned HTTP 200 in 4.67 seconds. It confirmed all six decisions selected for the acceptance gate, returned 14 exact evidence spans, and calculated 78% readiness. It missed an explicit content-ownership statement, so that decision still appeared as missing.
+
+Hosted browser checks passed on desktop, tablet, and mobile using a simulated quota response. A provider-free signed refinement passed live Redis admission and advanced the assessment revision. The live analysis was bounded to at most two upstream Gemini calls. Provider-side usage telemetry was unavailable, so the exact upstream attempt count and live retry behavior remain unverified.
 
 ## Security and release limitations
 
