@@ -103,7 +103,9 @@ On December 17, 2026, the restored release candidate passed 495 offline checks, 
 
 The candidate matched the classification of all 102 labeled decisions and reproduced 144 of 144 evidence spans exactly. It identified both labeled contradiction cases and added no unsupported confirmations in this benchmark. The benchmark counted 39 unmatched predictions, including conservative review entries. The longest input had 8,006 characters. These measurements use a mocked provider and apply to the frozen cases. No Gemini requests were used for this release check.
 
-The production frontend is deployed through Vercel. The Render service uses the same release tree and can be deployed by commit SHA. Verify the selected Render revision in the dashboard, then check HTTPS health and anonymous schema validation. A live analysis acceptance test requires separate Gemini authorization.
+V1.0.0 tags the application commit `13383d230a5d0dacc24007941767fd447632983f`. Vercel reported a successful production deployment, and the owner deployed that commit to Render. On December 17, 2026, the public site and Render health endpoint returned HTTP 200. Both AI endpoints accepted anonymous requests through schema validation. The CORS preflight accepted the production origin and rejected an unrelated origin.
+
+Hosted checks returned HTTP 413 for an oversized request, HTTP 200 for a provider-free clarification on a valid signed assessment, HTTP 400 for a tampered snapshot, and HTTP 429 for the client rate limit. The clarification preserved the analysis ID, advanced the revision, and retained exact evidence. Six hosted browser checks covered desktop, tablet and mobile layouts, draft preservation, the offline example, the quota dialog and provider-outage messaging. The last two responses were simulated. A separate offline verification passed 21 tests covering Redis quota accounting, concurrency, failure behavior, and source evidence. No live Gemini requests were made during final acceptance. Live Gemini quota exhaustion and end-to-end analysis were outside this release check.
 
 ## Security and release limitations
 
@@ -112,7 +114,7 @@ The production frontend is deployed through Vercel. The Render service uses the 
 - BriefReady keeps working requests in browser memory and does not persist a database or log request bodies. The provider's retention, data-use and regional terms still apply. Keep confidential texts out of the demonstration.
 - The public-access update uses server-side per-connection and shared provider quotas retained in Redis across backend restarts. Duplicate-in-flight checks are process-local. Verify hosted controls before a live demonstration.
 
-**Release posture.** The labeled offline example is suitable for a local hackathon presentation. The hosted offline and connected modes require the account owner to connect the repository. The connected mode also requires Redis, a hosted security pass and separate quota authorization. Public production remains open.
+The public V1.0.0 deployment supports the connected workspace and the labeled offline example. Live analysis depends on Gemini availability and the configured provider quota.
 
 ## Roadmap after V1
 
