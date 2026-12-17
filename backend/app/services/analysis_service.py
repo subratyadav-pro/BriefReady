@@ -1,22 +1,41 @@
 """Orchestrate offline-testable analysis without coupling it to HTTP endpoints."""
 
 from dataclasses import dataclass, replace
+import logging
+import re
 from time import monotonic
 from uuid import uuid4
 
-from ..config.categories import ProjectContext
+from ..config.categories import Category, ProjectContext
 from ..config.settings import Settings
 from ..engine.brief_generator import generate_deliverables_checklist, generate_project_brief
 from ..engine.clarification_history import ClarificationHistory
 from ..engine.clarification_question_generator import generate_clarification_questions
-from ..engine.missing_decision_analyser import DecisionAnalysis, analyse_missing_decisions
+from ..engine.missing_decision_analyser import DecisionAnalysis, analyse_missing_decisions, infer_project_context
 from ..engine.readiness_calculator import calculate_readiness
+from ..engine.requirement_classifier import classify_candidate, classify_missing_decision
 from ..engine.requirement_extractor import extract_requirements
-from ..schemas.analysis import Analysis, Question, RequirementStatus
-from .llm_provider import InvalidProviderOutput, LLMProvider, ProviderTimeout
+from ..schemas.analysis import Analysis, Priority, Question, RequirementStatus
+from ..schemas.extraction import CandidateBasis, CandidateQuote, RequirementCandidate
+from .llm_provider import InvalidProviderOutput, LLMProvider, ProviderTimeout, ProviderUnavailable
 
 INCOMPLETE_WARNING = "Some conflicting details couldn’t be verified. Review the original request before relying on this plan."
 COVERAGE_WARNING = "We verified only part of your request. Review the details below before relying on this plan."
+logger = logging.getLogger("uvicorn.error.briefready.analysis")
+LOCAL_ANALYSIS_WARNING = "This limited plan uses your original words and still needs review."
+AI_UNAVAILABLE_WARNING = "AI analysis is temporarily unavailable. You can start with this limited plan."
+APP_IDEA = re.compile(
+    r"(?:i |we )?(?:want to |would like to |need to )?(?:make|build|create|develop) (?:an?|the) (?:mobile )?(?:app|application)[.!]?",
+    re.I,
+)
+APP_STARTER_QUESTIONS = {
+    "decision:project_objective": (Category.OBJECTIVE_SCOPE, "App purpose", "What should the app help people accomplish?"),
+    "decision:target_users": (Category.OBJECTIVE_SCOPE, "Target users", "Who will use the app?"),
+    "decision:platform": (Category.CONSTRAINTS_INTEGRATIONS, "Platform", "Should it run on the web, Android, iPhone, or another platform?"),
+    "decision:core_functionality": (Category.FUNCTIONAL_FEATURES, "Required features", "What should people be able to do in the first version?"),
+    "decision:budget": (Category.BUDGET, "Budget", "What budget and currency should the team plan for?"),
+    "decision:delivery_deadline": (Category.TIMELINE, "Delivery timeline", "When do you need the first version?"),
+}
 
 
 class UnusableAnalysis(InvalidProviderOutput):
@@ -63,7 +82,16 @@ async def build_analysis(
 ) -> Analysis:
     """Generate and validate the output snapshot from the current source history."""
     deadline = monotonic() + settings.llm_timeout_seconds
-    decisions = await build_decisions(history, settings=settings, provider=provider, context=context)
+    if settings.limited_analysis_enabled and APP_IDEA.fullmatch(history.sources[0].text.strip()):
+        return _limited_analysis(history, analysis_id=analysis_id, revision=revision)
+    try:
+        decisions = await build_decisions(history, settings=settings, provider=provider, context=context)
+    except (ProviderUnavailable, ProviderTimeout) as exc:
+        if not settings.limited_analysis_enabled:
+            raise
+        logger.warning("Using limited analysis after provider failure kind=%s upstream_status=%s",
+                       type(exc).__name__, exc.upstream_status)
+        return _limited_analysis(history, analysis_id=analysis_id, revision=revision, ai_unavailable=True)
     if not (decisions.supported_candidates or decisions.recovered_decisions):
         raise UnusableAnalysis("No stated decision could be verified.", stage="coverage")
     if not decisions.supported_candidates or decisions.source_incomplete:
@@ -78,12 +106,57 @@ async def build_analysis(
     return analysis
 
 
+def _limited_analysis(
+    history: ClarificationHistory, *, analysis_id: str | None, revision: int, ai_unavailable: bool = False,
+) -> Analysis:
+    original = history.sources[0]
+    idea = original.text.strip()
+    simple_idea = APP_IDEA.fullmatch(idea) is not None
+    context = infer_project_context(history.sources)
+    if simple_idea:
+        context = replace(context, budget_relevant=True, has_constraints_or_integrations=True)
+    decisions = analyse_missing_decisions([], history.sources, context=context)
+    if simple_idea:
+        candidate = RequirementCandidate(
+            category=Category.DELIVERABLES, statement=idea, basis=CandidateBasis.EXPLICIT,
+            evidence=[CandidateQuote(source_id=original.source_id, quote=idea)],
+            ambiguity="The type and scope of the app still need to be defined.", potential_conflict=None,
+        )
+        grounded = classify_candidate(candidate, history.sources, requirement_id="decision:deliverables")
+        gaps = tuple(classify_missing_decision(
+            requirement_id=key, category=category, decision=label,
+            reason="The short request does not give this project detail.",
+            critical=key in {"decision:project_objective", "decision:platform", "decision:core_functionality"},
+        ) for key, (category, label, _) in APP_STARTER_QUESTIONS.items())
+        requirements = (grounded,) + gaps
+    else:
+        requirements = tuple(
+            item.model_copy(update={
+                "status": RequirementStatus.UNCLEAR,
+                "reason": "The limited check could not verify this detail. Review the request before treating it as missing.",
+            }) if item.status == RequirementStatus.MISSING else item
+            for item in decisions.requirements
+        )
+    return assemble_analysis(history, replace(decisions, requirements=requirements, coverage_limited=True),
+                             analysis_id=analysis_id, revision=revision, local_analysis=True, ai_unavailable=ai_unavailable)
+
+
 def assemble_analysis(
     history: ClarificationHistory, decisions: DecisionAnalysis, *, analysis_id: str | None, revision: int,
+    local_analysis: bool = False, ai_unavailable: bool = False,
 ) -> Analysis:
     requirements = decisions.requirements
     questions = generate_clarification_questions(requirements, history.answers, history.sources)
+    if local_analysis and APP_IDEA.fullmatch(history.sources[0].text.strip()):
+        active = {item.id: item for item in requirements if item.status != RequirementStatus.CONFIRMED}
+        questions = tuple(Question(
+            id=f"question:{key}", requirement_id=key, text=prompt,
+            priority=Priority.CRITICAL if active[key].critical else Priority.NORMAL,
+        ) for key, (_, _, prompt) in APP_STARTER_QUESTIONS.items() if key in active)
     readiness = calculate_readiness(decisions)
+    brief = generate_project_brief(requirements, questions, readiness)
+    if local_analysis:
+        brief = f"> {LOCAL_ANALYSIS_WARNING}\n\n{brief}"
     return Analysis(
         analysis_id=analysis_id if analysis_id is not None else str(uuid4()),
         revision=revision,
@@ -91,11 +164,13 @@ def assemble_analysis(
         requirements=list(requirements),
         questions=list(questions),
         readiness=readiness,
-        brief=generate_project_brief(requirements, questions, readiness),
+        brief=brief,
         checklist=generate_deliverables_checklist(requirements),
         warnings=["Readiness measures category completion and is a planning heuristic."] + (
             [INCOMPLETE_WARNING]
             if decisions.incomplete else []
-        ) + ([COVERAGE_WARNING] if decisions.coverage_limited else []),
+        ) + ([COVERAGE_WARNING] if decisions.coverage_limited else [])
+        + ([LOCAL_ANALYSIS_WARNING] if local_analysis else [])
+        + ([AI_UNAVAILABLE_WARNING] if ai_unavailable else []),
         clarifications=list(history.answers),
     )

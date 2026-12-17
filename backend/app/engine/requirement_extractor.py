@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+from random import uniform
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -12,7 +13,9 @@ from ..schemas.extraction import ExtractionResult
 from ..services.llm_provider import (
     InvalidProviderOutput,
     LLMProvider,
+    ProviderRateLimited,
     ProviderTimeout,
+    ProviderUnavailable,
     create_provider,
 )
 from .conflict_reconciliation import UNVERIFIED_CONFLICT_WARNING, reconcile_conflict_evidence
@@ -54,13 +57,14 @@ async def extract_requirements(
 
     try:
         async with asyncio.timeout_at(deadline):
+            repairing = False
             for attempt in range(settings.llm_max_attempts):
                 remaining = deadline - loop.time()
                 if remaining <= 0:
                     raise ProviderTimeout("The extraction deadline expired.")
                 try:
                     raw = await provider.complete(
-                        instructions=instructions + (REPAIR_INSTRUCTION if attempt else ""),
+                        instructions=instructions + (REPAIR_INSTRUCTION if repairing else ""),
                         source_data=source_data,
                         schema=schema,
                         timeout_seconds=remaining,
@@ -72,6 +76,19 @@ async def extract_requirements(
                 except InvalidProviderOutput as exc:
                     if exc.stage in {"output_limit", "references"} or attempt + 1 == settings.llm_max_attempts:
                         raise
+                    repairing = True
+                except (ProviderUnavailable, ProviderRateLimited, ProviderTimeout) as exc:
+                    transient = (
+                        isinstance(exc, ProviderUnavailable) and exc.upstream_status in (None, 502, 503)
+                        or isinstance(exc, ProviderRateLimited) and exc.retry_after is not None
+                        or isinstance(exc, ProviderTimeout)
+                    )
+                    delay = exc.retry_after if exc.retry_after is not None else uniform(0.25, 0.5)
+                    if (not settings.llm_retry_transient or not transient or attempt + 1 == settings.llm_max_attempts
+                            or delay > 3 or loop.time() + delay + 0.5 >= deadline):
+                        raise
+                    logger.info("Retrying transient provider failure kind=%s wait_seconds=%.3f", type(exc).__name__, delay)
+                    await asyncio.sleep(delay)
     except TimeoutError:
         raise ProviderTimeout("The extraction deadline expired.") from None
 
