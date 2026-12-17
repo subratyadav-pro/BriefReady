@@ -100,6 +100,8 @@ In the browser Network panel, record the status, response error code and `X-Requ
 
 Fetch `/api/health` and post an empty JSON object to the two API endpoints to verify startup and anonymous input validation without calling the provider. An HTTP 422 confirms validation ran. These probes alone cannot verify Gemini credentials or successful Redis reservations.
 
+For the analysis reliability patch, set `LLM_MAX_ATTEMPTS=2`, `LLM_RETRY_TRANSIENT=true`, and `LIMITED_ANALYSIS_ENABLED=true` on the existing Render service. Apply these settings with the patch commit when deploying manually. Keep the configured Gemini model, quota, Redis database, and signing key. Check the Render settings panel for variable names and non-secret values. A short provider retry waits for an eligible `Retry-After` hint and reserves another provider slot before dispatch. The limited plan can handle a bare app idea without a provider call, or recover supported details after a provider outage or timeout. Redis admission remains mandatory.
+
 With an existing valid signed assessment, an exact delivery-date answer can verify local refinement without spending provider quota. Confirm that the analysis ID stays the same, the revision increases, the exact answer is recorded as a separate source and the resolved question disappears. The normal Redis client admission check still applies.
 
 ## 4. Roll back
