@@ -26,7 +26,10 @@ from ..schemas.analysis import (
 )
 from ..schemas.extraction import CandidateBasis, CandidateQuote, RequirementCandidate
 from ..schemas.requests import RefineRequest, RequirementEdit
-from .analysis_service import COVERAGE_WARNING, INCOMPLETE_WARNING, assemble_analysis, build_decisions
+from .analysis_service import (
+    AI_UNAVAILABLE_WARNING, COVERAGE_WARNING, INCOMPLETE_WARNING, LOCAL_ANALYSIS_WARNING,
+    assemble_analysis, build_decisions,
+)
 from .llm_provider import LLMProvider
 
 OPEN_INTEGRATION = re.compile(rf"(?:the\s+)?(?P<topic>{IMPLEMENTATION_SUBJECT})\s+{OPEN_CHOICE}[.!]?", re.I)
@@ -497,4 +500,6 @@ async def refine_analysis(
     ), categories, incomplete=incomplete, coverage_limited=coverage_limited)
     return assemble_analysis(
         history, decisions, analysis_id=previous.analysis_id, revision=previous.revision + 1,
+        local_analysis=LOCAL_ANALYSIS_WARNING in previous.warnings,
+        ai_unavailable=AI_UNAVAILABLE_WARNING in previous.warnings,
     )

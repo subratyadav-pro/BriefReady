@@ -257,7 +257,8 @@ export default function AnalysisWorkspace({ client = briefReadyClient }) {
               The latest check failed. The plan shown here is from your last successful check.
             </p>}
             {analysis.warnings.filter((warning) => warning.startsWith('Some conflicting details') ||
-              warning.startsWith('We verified only part')).map((warning) =>
+              warning.startsWith('We verified only part') || warning.startsWith('This limited plan') ||
+              warning.startsWith('AI analysis is temporarily unavailable')).map((warning) =>
               <p className="quiet-note" role="status" key={warning}>{warning}</p>)}
             {tab === 'requirements' && <RequirementsPanel key={`${mode}-${analysis.analysis_id}-${selectionVersion}`}
               requirements={analysis.requirements} selectedId={selectedId} onSelect={selectRequirement}

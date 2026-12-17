@@ -712,6 +712,86 @@ def test_missing_credentials_have_sanitized_configuration_error(monkeypatch):
     assert response.json()["error"]["code"] == "provider_configuration_error"
 
 
+def test_generic_app_idea_starts_with_questions_without_provider(monkeypatch, offline_provider):
+    settings = app.dependency_overrides[get_settings]().model_copy(update={"limited_analysis_enabled": True})
+    monkeypatch.setitem(app.dependency_overrides, get_settings, lambda: settings)
+    offline_provider.error = ProviderUnavailable("Synthetic outage.", upstream_status=503)
+    result = asyncio.run(request_api("POST", "/api/analyze", json={"request_text": "i want to make an app"}))
+    plan = snapshot(result)
+    assert result.headers["X-Analysis-Quality"] == "partial"
+    assert {q.requirement_id for q in plan.questions} == {
+        "decision:project_objective", "decision:target_users", "decision:platform",
+        "decision:core_functionality", "decision:budget", "decision:delivery_deadline",
+    }
+    assert not any(item.status == "confirmed" for item in plan.requirements)
+    assert any(span.quote == "i want to make an app" for item in plan.requirements for span in item.evidence)
+    assert not offline_provider.calls
+    revised = snapshot(refine(plan, answers=[{
+        "requirement_id": "decision:budget", "question_id": "question:decision:budget", "answer": "USD 1,500.",
+    }]))
+    assert any(warning.startswith("This limited plan") for warning in revised.warnings)
+    assert all(q.requirement_id != "decision:budget" for q in revised.questions)
+    assert not offline_provider.calls
+
+
+@pytest.mark.parametrize("failure", [ProviderUnavailable("Synthetic 503.", upstream_status=503),
+                                      ProviderTimeout("Synthetic timeout.")])
+def test_detailed_outage_plan_preserves_exact_evidence_and_conflicts(monkeypatch, offline_provider, failure):
+    settings = app.dependency_overrides[get_settings]().model_copy(update={"limited_analysis_enabled": True})
+    monkeypatch.setitem(app.dependency_overrides, get_settings, lambda: settings)
+    offline_provider.error = failure
+    text = ("Build a library website. Use PostgreSQL. Do not use PostgreSQL. "
+            "Fixed development budget: INR 25,000. Deliver by 26 February 2027.")
+    response = asyncio.run(request_api("POST", "/api/analyze", json={"request_text": text}))
+    plan = snapshot(response)
+    assert response.headers["X-Analysis-Quality"] == "partial"
+    assert any(warning.startswith("AI analysis is temporarily unavailable") for warning in plan.warnings)
+    assert plan.brief.startswith("> This limited plan")
+    budget = next(item for item in plan.requirements if item.id == "decision:budget")
+    assert budget.status == "confirmed"
+    contradiction = next(item for item in plan.requirements if "Use PostgreSQL." in item.requirement)
+    assert contradiction.status == "unclear"
+    assert {e.quote for e in contradiction.evidence} == {"Use PostgreSQL.", "Do not use PostgreSQL."}
+    assert all(text[e.start:e.end] == e.quote for item in plan.requirements for e in item.evidence)
+    assert len(offline_provider.calls) == 1
+
+
+@pytest.mark.parametrize(("upstream", "hint", "expected_calls"), [
+    (503, None, 2), (503, "31", 1), (429, "31", 1), (429, "0", 2),
+    (503, "invalid retry hint", 1),
+])
+def test_transient_retry_recovers_with_shared_quota_bound(monkeypatch, upstream, hint, expected_calls):
+    settings = Settings(_env_file=None, llm_provider="gemini", gemini_api_key="synthetic-key",
+                        llm_max_attempts=2, llm_retry_transient=True, limited_analysis_enabled=True)
+    calls = []
+
+    def respond(request):
+        calls.append(json.loads(request.content))
+        if len(calls) == 1:
+            return Response(upstream, headers={"Retry-After": hint} if hint is not None else {})
+        source, = json.loads(calls[-1]["contents"][0]["parts"][0]["text"])["sources"]
+        result = {"candidates": [{
+            "category": "deliverables", "basis": "explicit", "ambiguity": None, "potential_conflict": None,
+            "evidence": [{"source_id": source["source_id"], "quote": source["text"]}],
+        }]}
+        return Response(200, json={"candidates": [{"finishReason": "STOP", "content": {
+            "parts": [{"text": json.dumps(result)}],
+        }}]})
+
+    provider = GeminiProvider(settings, transport=MockTransport(respond))
+    monkeypatch.setitem(app.dependency_overrides, get_settings, lambda: settings)
+    monkeypatch.setitem(app.dependency_overrides, get_provider, lambda: provider)
+    response = asyncio.run(request_api("POST", "/api/analyze", json={"request_text": "Build a portfolio website."}))
+    assert len(calls) == expected_calls
+    if expected_calls == 2:
+        assert response.status_code == 200 and calls[0] == calls[1]
+        assert response.headers["X-Analysis-Quality"] == "completed"
+    elif upstream == 429:
+        assert response.status_code == 429 and response.headers["Retry-After"] == "31"
+    else:
+        assert response.status_code == 200 and response.headers["X-Analysis-Quality"] == "partial"
+
+
 def test_realistic_refinement_body_and_session_limit():
     first = analyze("Build a portfolio website. " + "Notes " * 400)
     answers = [{"requirement_id": "decision:scope", "answer": f"Consider region {n}. " + "details " * 50}

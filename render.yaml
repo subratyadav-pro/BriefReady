@@ -31,7 +31,11 @@ services:
       - key: LLM_TIMEOUT_SECONDS
         value: "30"
       - key: LLM_MAX_ATTEMPTS
-        value: "1"
+        value: "2"
+      - key: LLM_RETRY_TRANSIENT
+        value: "true"
+      - key: LIMITED_ANALYSIS_ENABLED
+        value: "true"
       - key: RATE_LIMIT_CLIENT_PER_MINUTE
         value: "8"
       - key: RATE_LIMIT_PROVIDER_PER_MINUTE
