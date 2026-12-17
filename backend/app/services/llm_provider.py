@@ -1,5 +1,8 @@
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 import json
 import logging
+from math import ceil
 import re
 from typing import Protocol
 
@@ -139,10 +142,7 @@ async def post_completion(
         raise ProviderUnavailable("The LLM provider could not be reached.", stage="transport") from None
 
     status = response.status_code
-    delay = response.headers.get("Retry-After", "")
-    retry_after = int(delay) if re.fullmatch(r"[0-9]{1,4}", delay) else None
-    if retry_after is not None and not 1 <= retry_after <= 3600:
-        retry_after = None
+    retry_after = _retry_after(response.headers.get("Retry-After"))
     if status == 429:
         if gemini and _gemini_daily_quota(response):
             raise ProviderQuotaExhausted("The Gemini usage quota was reached.", upstream_status=status)
@@ -164,6 +164,21 @@ async def post_completion(
     if not response.is_success:
         raise ProviderUnavailable("The LLM provider returned an HTTP error.", upstream_status=status)
     return response
+
+
+def _retry_after(value: str | None) -> int | None:
+    if value is None:
+        return None
+    if re.fullmatch(r"[0-9]{1,9}", value.strip()):
+        return int(value)
+    try:
+        instant = parsedate_to_datetime(value)
+        if instant.tzinfo is not None:
+            return max(0, ceil((instant - datetime.now(timezone.utc)).total_seconds()))
+    except (TypeError, ValueError, OverflowError):
+        pass
+    # A supplied but unusable hint must not trigger a premature retry.
+    return 86_401
 
 
 def _gemini_error_details(response: httpx.Response, detail_type: str, *, status: str | None = None) -> list[dict]:

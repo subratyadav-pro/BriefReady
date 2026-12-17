@@ -33,6 +33,8 @@ class Settings(BaseSettings):
     llm_timeout_seconds: float = Field(default=30.0, gt=0, le=45)
 
     llm_max_attempts: int = Field(default=2, ge=1, le=2)
+    llm_retry_transient: bool = False
+    limited_analysis_enabled: bool = False
     snapshot_signing_key: SecretStr | None = Field(default=None, min_length=32)
     upstash_redis_rest_url: str = ""
     upstash_redis_rest_token: SecretStr | None = None

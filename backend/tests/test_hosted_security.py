@@ -10,6 +10,7 @@ from app.api.persistent_quota import PersistentQuota, RESERVE
 from app.api.request_limits import RequestLimits
 from app.config.settings import Settings
 from app.main import app
+from app.services.llm_provider import ProviderUnavailable
 
 
 ORIGIN = "https://synthetic-demo.upstash.io"
@@ -131,6 +132,8 @@ def test_render_client_cannot_reset_quota_by_spoofing_forwarded_prefix(hosted, m
 def test_quota_storage_failure_is_sanitized_and_fails_closed(hosted):
     _, store, called = hosted
     store.unavailable = True
+    settings = hosted[0]
+    settings.limited_analysis_enabled = True
 
     async def run():
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://backend.example.org") as client:
@@ -141,6 +144,31 @@ def test_quota_storage_failure_is_sanitized_and_fails_closed(hosted):
 
     asyncio.run(run())
     assert not called
+
+
+def test_retry_must_reserve_a_second_provider_slot(hosted, monkeypatch):
+    settings, store, calls = hosted
+    settings.llm_max_attempts = 2
+    settings.llm_retry_transient = True
+    settings.limited_analysis_enabled = True
+    settings.rate_limit_provider_per_day = 1
+
+    class FailingProvider:
+        async def complete(self, **kwargs):
+            calls.append(1)
+            raise ProviderUnavailable("Synthetic unavailable.", upstream_status=503, retry_after=0)
+
+    monkeypatch.setitem(app.dependency_overrides, routes.get_provider, FailingProvider)
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://backend.example.org") as client:
+            response = await client.post("/api/analyze", json={"request_text": "Build a portfolio website."})
+            assert response.status_code == 429
+            assert response.json()["error"]["code"] == "ai_quota_exhausted"
+
+    asyncio.run(run())
+    assert len(calls) == 1
+    assert sum(any(key.endswith(":provider:day") for key in command) for command in store.commands) == 2
 
 
 def test_deterministic_refinement_uses_client_admission_but_no_exhausted_provider_quota(hosted):

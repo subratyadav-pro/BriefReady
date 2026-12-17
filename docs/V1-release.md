@@ -107,6 +107,10 @@ V1.0.0 tags the application commit `13383d230a5d0dacc24007941767fd447632983f`. V
 
 Hosted checks returned HTTP 413 for an oversized request, HTTP 200 for a provider-free clarification on a valid signed assessment, HTTP 400 for a tampered snapshot, and HTTP 429 for the client rate limit. The clarification preserved the analysis ID, advanced the revision, and retained exact evidence. Six hosted browser checks covered desktop, tablet and mobile layouts, draft preservation, the offline example, the quota dialog and provider-outage messaging. The last two responses were simulated. A separate offline verification passed 21 tests covering Redis quota accounting, concurrency, failure behavior, and source evidence. No live Gemini requests were made during final acceptance. Live Gemini quota exhaustion and end-to-end analysis were outside this release check.
 
+## V1.0.1 candidate
+
+The V1.0.1 candidate passed 504 offline checks with zero failures or skips. Both production builds and bundle scans passed. Mocked tests verified that a transient provider failure can recover within the request budget, that a long retry hint prevents an early retry, and that a retry must reserve its own Redis quota slot. The provider-free app starter and outage plan preserve exact evidence and display a partial-analysis warning. Hosted acceptance is required before publishing the patch.
+
 ## Security and release limitations
 
 - Production requires exact HTTPS CORS origins and a persistent signing secret. Hosted frontend builds use an explicit HTTPS API origin. Secrets stay on the server and QA checks credentials, safe rendering, invalid bodies, fabricated evidence, duplicate requests and tampered snapshots.
