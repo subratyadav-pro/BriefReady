@@ -210,6 +210,8 @@ The V1 release candidate passed **495 offline checks** on December 17, 2026, wit
 
 **V1.0.0** identifies the deployed application commit `13383d230a5d0dacc24007941767fd447632983f`. Hosted acceptance covered public access, CORS, client rate limiting, signed refinement, and responsive error recovery. [Production site](https://briefready-flax-phi.vercel.app/) · [GitHub release](https://github.com/subratyadav-pro/BriefReady/releases/tag/v1.0.0)
 
+**V1.0.1** adds a provider-free starter for a bare app idea, partial analysis during provider outages, and bounded retries under the existing Redis quota. Hosted acceptance verified the starter and one synthetic live analysis. [Release verification](docs/V1-release.md#v101-acceptance) · [GitHub release](https://github.com/subratyadav-pro/BriefReady/releases/tag/v1.0.1)
+
 The RC4 suite passed **436 offline checks**, including **361 backend tests and 18 frontend tests**, with **zero failures or skips**. Both live-capable and offline-only production builds passed. The checks covered browser workflows, captured provider responses, prior-analysis preservation, and signed snapshot integrity.
 
 The final acceptance test used one Gemini Free Tier request on a frozen 616-character equipment-loan specification. It returned HTTP 200 in **4.479 seconds** with no truncation. The result matched all **10 confirmed decisions** and **10/10 exact evidence spans**, verified the signed snapshot, and classified project ownership as missing with no evidence attached. It asked one ownership question and reported **89% readiness** and **91% decision progress**.
