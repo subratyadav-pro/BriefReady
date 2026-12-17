@@ -91,6 +91,20 @@ The final live test used one Gemini 3.5 Flash-Lite Free Tier request on an indep
 
 The complete-output evaluator checks every returned decision, evidence set, question, blocker, readiness value, and completion status. The latest live case and the captured-response replays cover specific scenarios. They do not establish accuracy across all project requests.
 
+## V1 release verification
+
+On December 17, 2026, the restored release candidate passed 495 offline checks, including 412 backend tests, 21 frontend tests, and the private browser and API suite. Both connected and offline-only production builds and bundle scans passed.
+
+| Frozen 32-scenario benchmark | Prior release | V1 candidate |
+| --- | ---: | ---: |
+| Precision | 67.7% | 72.3% |
+| Recall | 84.3% | 100% |
+| F1 | 75.1% | 84.0% |
+
+The candidate matched the classification of all 102 labeled decisions and reproduced 144 of 144 evidence spans exactly. It identified both labeled contradiction cases and added no unsupported confirmations in this benchmark. The benchmark counted 39 unmatched predictions, including conservative review entries. The longest input had 8,006 characters. These measurements use a mocked provider and apply to the frozen cases. No Gemini requests were used for this release check.
+
+The production frontend is deployed through Vercel. The Render service uses the same release tree and can be deployed by commit SHA. Verify the selected Render revision in the dashboard, then check HTTPS health and anonymous schema validation. A live analysis acceptance test requires separate Gemini authorization.
+
 ## Security and release limitations
 
 - Production requires exact HTTPS CORS origins and a persistent signing secret. Hosted frontend builds use an explicit HTTPS API origin. Secrets stay on the server and QA checks credentials, safe rendering, invalid bodies, fabricated evidence, duplicate requests and tampered snapshots.

@@ -23,13 +23,21 @@ BARE_DATA_LABEL = re.compile(
     r"(?:\s*:|\s+(?:named|called|labelled|labeled)\b)", re.I,
 )
 FIELD_DESCRIPTION = re.compile(r"\b(?:field|column)\s+(?:named|called|labelled|labeled|for)\b", re.I)
+APPLICATION_DESCRIPTION = re.compile(
+    r"^(?:the )?(?:application|app|software|system|form|dashboard|report)\s+"
+    r"(?:displays|shows|stores|records|lists|tracks|exports)\s+\S", re.I,
+)
+FIELD_TYPE = re.compile(
+    r"\b(?:field|column)\s+is\s+(?:a|an)\s+(?:text|date|number|numeric|boolean|read-only)\s+(?:field|column)\b",
+    re.I,
+)
 
 
 def application_data_passage(text: str) -> bool:
     """Require a data operation and affected data, or an explicit schema declaration."""
     text = text.strip().lstrip("-*• ")
     text = CONDITIONAL_PREFIX.sub("", text, count=1)
-    if BARE_DATA_LABEL.match(text):
+    if BARE_DATA_LABEL.match(text) or APPLICATION_DESCRIPTION.match(text) or FIELD_TYPE.search(text):
         return True
     match = OPERATION.match(text)
     if not match:

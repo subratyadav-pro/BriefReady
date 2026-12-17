@@ -10,10 +10,14 @@ from hashlib import sha256
 from ..config.categories import Category, CategoryRule, ProjectContext, category_rules
 from ..config.decision_rules import DECISIONS
 from ..config.feature_rules import PAYMENT_IMPLEMENTATION, functional_decision, standalone_implementation_choice
-from ..schemas.analysis import Clarification, Requirement, RequirementStatus, Source
+from ..config.technology_choices import technology_selection
+from ..schemas.analysis import (
+    Clarification, PriorityAssignment, PrioritySource, Requirement, RequirementStatus, ScopePriority, Source,
+)
 from ..schemas.extraction import CandidateBasis, CandidateQuote, RequirementCandidate
 from .ambiguity_detector import (
-    ANSWER_RECONCILIATION_REASON, NEGATION, TENTATIVE, database_selection, deadline_values, integration_choice,
+    ANSWER_RECONCILIATION_REASON, NEGATION, TENTATIVE, database_exclusion, database_selection, database_value,
+    deadline_values, integration_choice,
     numeric_dimension,
 )
 from .decision_grounding import atomic_candidates, implementation_only_warning, independently_routed_action
@@ -26,7 +30,8 @@ from .requirement_classifier import (
 from .requirement_metadata import requirement_facet
 from .semantic_context import application_data_passage
 from .source_assertions import (
-    DECISION_SUMMARY, corroborated_decision, equivalent_deliverable, explicit_source_assertion, required_pages_evidence,
+    DECISION_SUMMARY, MEASURED_RESPONSE, audited_commitment, corroborated_decision, equivalent_deliverable, explicit_source_assertion,
+    is_reference_passage, named_project_owner, required_pages_evidence,
 )
 
 WEB_PROJECT = re.compile(r"\b(?:website|web site|web page|portfolio|landing page|online store|e[- ]commerce)\b", re.I)
@@ -71,19 +76,22 @@ def infer_project_context(sources: Sequence[Source]) -> ProjectContext:
     text = "\n".join(source.text for source in sources)
     clauses = [source.text[start:end].strip() for source in sources
                for start, end in decision_passages(source.text)]
-    project_clauses = [clause for clause in clauses if not application_data_passage(clause)]
+    project_clauses = [clause for clause in clauses
+                       if not application_data_passage(clause) and not is_reference_passage(clause)]
+    audited_categories = {commitment.category for clause in project_clauses if (commitment := audited_commitment(clause))}
     project_text = "\n".join(project_clauses)
     web = bool(WEB_PROJECT.search(text))
     return ProjectContext(
         has_user_interface=web or bool(INTERFACE.search(text)),
-        has_constraints_or_integrations=bool(DECISIONS["constraints_or_integrations"].cue.search(project_text) or
+        has_constraints_or_integrations=bool(Category.CONSTRAINTS_INTEGRATIONS in audited_categories or
+                                             DECISIONS["constraints_or_integrations"].cue.search(project_text) or
                                              requirement_facet(text) or any(integration_choice(line) for line in project_clauses)),
         is_commerce=any(
             functional_decision(clause) == "payment_functionality"
             or (COMMERCE.search(clause) and not NEGATION.search(clause) and not TENTATIVE.search(clause))
             for clause in project_clauses
         ),
-        budget_relevant=bool(DECISIONS["budget"].cue.search(project_text)),
+        budget_relevant=bool(Category.BUDGET in audited_categories or DECISIONS["budget"].cue.search(project_text)),
         needs_content=web or bool(DECISIONS["content_owner"].cue.search(project_text)),
         needs_page_list=web,
     )
@@ -122,6 +130,8 @@ def _mentions(sources: Sequence[Source], key: str, sibling_slots: tuple[str, ...
     for source in sources:
         for start, end in decision_passages(source.text):
             clause = source.text[start:end].strip()
+            if is_reference_passage(clause):
+                continue
             if key not in APPLICATION_SLOTS and application_data_passage(clause):
                 continue
             if key in ("core_functionality", "payment_functionality"):
@@ -161,7 +171,9 @@ def _confirmed_or_unclear(requirements: Sequence[Requirement]) -> Requirement:
     }
     statements = {_normalise(item.requirement): item.requirement for item in requirements}
     priorities = {item.scope_priority.value for item in requirements if item.scope_priority}
-    if first.id.removeprefix(SLOT_PREFIX) in SINGLE_CHOICE_SLOTS and len(statements) > 1:
+    owners = {owner for item in requirements if (owner := named_project_owner(item.requirement))}
+    if ((first.id.removeprefix(SLOT_PREFIX) in SINGLE_CHOICE_SLOTS and len(statements) > 1)
+            or (first.id == f"{SLOT_PREFIX}responsibility_owner" and len(owners) > 1)):
         unclear = True
         reasons[ANSWER_RECONCILIATION_REASON] = None
 
@@ -184,6 +196,8 @@ def _separate_constraints(requirements: Sequence[Requirement], sources: dict[str
         if item.facet:
             facets[_normalise(item.requirement)].append(item)
         elif choice := integration_choice(item.requirement):
+            providers[choice[0]].append(item)
+        elif choice := technology_selection(item.requirement):
             providers[choice[0]].append(item)
         else:
             conventional.append(item)
@@ -222,10 +236,27 @@ def analyse_missing_decisions(
     }
     passages = [source.text[start:end].strip() for source in sources for start, end in decision_passages(source.text)]
     grounded_candidates = []
+    # Audit source passages independently of the provider. Feed recoveries through
+    # the same classifier and provenance checks as the provider's candidates.
+    source_audit = {
+        (source.source_id, text): commitment
+        for source in sources for start, end in decision_passages(source.text)
+        if (text := source.text[start:end].strip()) and not application_data_passage(text)
+        and (commitment := audited_commitment(text)) is not None
+    }
+    directly_cited = {(quote.source_id, _normalise(quote.quote.lstrip("-*• "))) for candidate in candidates
+                      if candidate.basis == CandidateBasis.EXPLICIT for quote in candidate.evidence
+                      if _normalise(quote.quote.lstrip("-*• ")) == _normalise(candidate.statement.lstrip("-*• "))}
+    recoveries = [
+        _assertion(commitment.category, CandidateQuote(source_id=source_id, quote=text))
+        for (source_id, text), commitment in source_audit.items()
+        if (source_id, _normalise(text.lstrip("-*• "))) not in directly_cited
+    ]
+    recovered_ids = {id(candidate) for candidate in recoveries}
     skipped = defaultdict(int)
     transitions = defaultdict(int)
     supported = recovered_count = unsupported = 0
-    for candidate in candidates:
+    for candidate in (*candidates, *recoveries):
         evidence = validate_evidence(candidate.evidence, source_index)
         if not evidence or candidate.basis == CandidateBasis.INFERRED:
             skipped["inferred" if evidence else "no_evidence"] += 1
@@ -240,7 +271,13 @@ def analyse_missing_decisions(
             skipped["decision_summary"] += 1
             continue
         clauses = [(span, enclosing_clause(source_index[span.source_id], span).strip()) for span in evidence]
+        if all(is_reference_passage(text) for _, text in clauses):
+            skipped["reference_only"] += 1
+            continue
         cited = [text for _, text in clauses]
+        audited = next((source_audit[(span.source_id, text)] for span, text in clauses
+                        if text == candidate.statement.strip() and (span.source_id, text) in source_audit), None)
+        recovered_from_source = id(candidate) in recovered_ids
         action = independently_routed_action(candidate.statement, cited)
         if candidate.category == Category.FUNCTIONAL_FEATURES and (policy := instruction(candidate.statement)) and policy.scope[2] == "access_policy":
             action = "core_functionality"
@@ -270,6 +307,12 @@ def analyse_missing_decisions(
         ) and slots[Category.CONSTRAINTS_INTEGRATIONS]):
             candidate = candidate.model_copy(update={"category": Category.CONSTRAINTS_INTEGRATIONS})
             action = "constraints_or_integrations"
+        if audited:
+            candidate = candidate.model_copy(update={
+                "category": audited.category,
+                "ambiguity": candidate.ambiguity or ("The selection needs clarification." if audited.uncertain else None),
+            })
+            action = audited.slot
         application_evidence = {(span.source_id, span.quote) for span, text in clauses if application_data_passage(text)}
         if application_data_passage(candidate.statement) and application_evidence:
             candidate = candidate.model_copy(update={"category": Category.FUNCTIONAL_FEATURES})
@@ -289,7 +332,7 @@ def analyse_missing_decisions(
         if not available:
             skipped["inapplicable"] += 1
             continue
-        key = action if action in available else _slot(candidate, available, [span.quote for span in evidence])
+        key = action if audited or action in available else _slot(candidate, available, [span.quote for span in evidence])
         if key is None:
             linked = {linked_slots.get(span.source_id) for span in evidence}
             matching = [slot for slot in available if slot in linked]
@@ -329,6 +372,10 @@ def analyse_missing_decisions(
             candidate, sources, requirement_id=identifier, clarifications=clarifications,
             critical=bool(key and DECISIONS[key].critical),
         )
+        if audited and audited.exclusion:
+            requirement = requirement.model_copy(update={"scope_priority": PriorityAssignment(
+                value=ScopePriority.OUT_OF_SCOPE, source=PrioritySource.REQUEST,
+            )})
         if DIRECT_SUPPORT_REASON in requirement.reason:
             if key is None:
                 unsupported += 1
@@ -353,6 +400,8 @@ def analyse_missing_decisions(
                 recovered_count += 1
             else:
                 unsupported += 1
+        elif recovered_from_source:
+            recovered_count += 1
         else:
             supported += 1
         transitions[requirement.status.value] += 1
@@ -377,7 +426,7 @@ def analyse_missing_decisions(
                 if key == "constraints_or_integrations":
                     cited = {(span.source_id, span.quote) for item in matched for span in item.evidence}
                     for citation in _mentions(sources, key, category.required_decisions):
-                        if (database_selection(citation.quote)
+                        if ((database_selection(citation.quote) or MEASURED_RESPONSE.fullmatch(citation.quote.strip()))
                                 and (citation.source_id, citation.quote) not in cited):
                             matched.append(classify_candidate(
                                 _assertion(category.category, citation), sources, requirement_id=identifier,
@@ -434,6 +483,17 @@ def analyse_missing_decisions(
 
     requirements.extend(_confirmed_or_unclear(grouped[key]) for key in sorted(grouped))
     requirements.extend(_confirmed_or_unclear(linked_core[key]) for key in sorted(linked_core))
+    merged_exclusions = {(span.source_id, span.quote) for item in requirements
+                         if database_value(item.requirement) and item.status == RequirementStatus.UNCLEAR
+                         for span in item.evidence if database_exclusion(span.quote)}
+    requirements = [item for item in requirements if not (
+        item.status == RequirementStatus.UNCLEAR and database_exclusion(item.requirement)
+        and any((span.source_id, span.quote) in merged_exclusions for span in item.evidence)
+    )]
+    represented = {(span.source_id, _normalise(span.quote.lstrip("-*• ")))
+                   for item in requirements for span in item.evidence}
+    audit_unrepresented = any((source_id, _normalise(text.lstrip("-*• "))) not in represented
+                              for source_id, text in source_audit)
     logger.info(
         "Decision classification source_id=%s candidates=%d atomic=%d skipped=%s unsupported=%d "
         "supported=%d recovered=%d classified=%s final=%s",
@@ -441,5 +501,5 @@ def analyse_missing_decisions(
         unsupported, supported, recovered_count, dict(transitions),
         {status.value: sum(row.status == status for row in requirements) for status in RequirementStatus},
     )
-    return DecisionAnalysis(tuple(requirements), categories, supported_candidates=supported,
+    return DecisionAnalysis(tuple(requirements), categories, coverage_limited=audit_unrepresented, supported_candidates=supported,
                             recovered_decisions=recovered_count, unsupported_candidates=unsupported)

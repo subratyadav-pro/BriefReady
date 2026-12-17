@@ -40,7 +40,7 @@ async def build_decisions(
         extraction.candidates, history.sources, context=context, clarifications=history.answers,
     )
     return replace(decisions, incomplete=extraction._incomplete, source_incomplete=extraction._coverage_limited,
-                   coverage_limited=bool(extraction._coverage_limited or decisions.unsupported_candidates
+                   coverage_limited=bool(decisions.coverage_limited or extraction._coverage_limited or decisions.unsupported_candidates
                                          or not decisions.supported_candidates))
 
 
