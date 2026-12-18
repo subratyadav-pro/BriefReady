@@ -146,7 +146,8 @@ def test_quota_storage_failure_is_sanitized_and_fails_closed(hosted):
     assert not called
 
 
-def test_retry_must_reserve_a_second_provider_slot(hosted, monkeypatch):
+@pytest.mark.parametrize("with_budget", [False, True])
+def test_retry_must_reserve_a_second_provider_slot(hosted, monkeypatch, with_budget):
     settings, store, calls = hosted
     settings.llm_max_attempts = 2
     settings.llm_retry_transient = True
@@ -162,9 +163,21 @@ def test_retry_must_reserve_a_second_provider_slot(hosted, monkeypatch):
 
     async def run():
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://backend.example.org") as client:
-            response = await client.post("/api/analyze", json={"request_text": "Build a portfolio website."})
-            assert response.status_code == 429
-            assert response.json()["error"]["code"] == "ai_quota_exhausted"
+            text = ("Build a portfolio website. Fixed development budget: INR 25,000."
+                    if with_budget else "Weather around the harbor is usually mild.")
+            response = await client.post("/api/analyze", json={"request_text": text})
+            if with_budget:
+                assert response.status_code == 200
+                assert response.headers["X-Analysis-Quality"] == "partial"
+                plan = response.json()
+                assert any(warning.startswith("AI usage limit reached.") for warning in plan["warnings"])
+                budget = next(item for item in plan["requirements"] if item["id"] == "decision:budget")
+                assert budget["status"] == "confirmed"
+                assert all(text[span["start"]:span["end"]] == span["quote"] for span in budget["evidence"])
+                assert plan["snapshot_token"]
+            else:
+                assert response.status_code == 429
+                assert response.json()["error"]["code"] == "ai_quota_exhausted"
 
     asyncio.run(run())
     assert len(calls) == 1

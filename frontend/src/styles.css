@@ -127,6 +127,7 @@ select { padding: 7px 29px 7px 10px; min-height: 36px; max-width: 100%; font-siz
 .decision-counts dd { margin: 0; font-weight: 700; }
 .decision-reassurance { font-size: .86rem; }
 .score-ring { width: 78px; height: 78px; border-radius: 50%; background: conic-gradient(#25805f var(--score), #e6eee8 0); padding: 6px; flex: 0 0 auto; }
+.score-ring.score-ring-pending { background: transparent; border: 2px dashed #667972; padding: 4px; }
 .score-ring div { background: white; border-radius: 50%; height: 100%; display: grid; place-items: center; font-size: 1.23rem; font-weight: 790; letter-spacing: -.05em; color: #1b5946; }
 .score-caption { font-size: .84rem; font-weight: 740; }
 .score-change { color: #1e694b; font-size: .77rem; font-weight: 720; margin-top: 3px; }

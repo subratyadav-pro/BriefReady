@@ -732,6 +732,51 @@ def test_generic_app_idea_starts_with_questions_without_provider(monkeypatch, of
     assert any(warning.startswith("This limited plan") for warning in revised.warnings)
     assert all(q.requirement_id != "decision:budget" for q in revised.questions)
     assert not offline_provider.calls
+    refined = snapshot(refine(revised, answers=[{
+        "requirement_id": "decision:platform", "question_id": "question:decision:platform", "answer": "Android and iOS.",
+    }]))
+    platform = next(item for item in refined.requirements if item.id == "decision:platform")
+    assert platform.status == "confirmed" and platform.evidence[0].quote == "Android and iOS."
+    assert all(q.requirement_id != "decision:platform" for q in refined.questions)
+    assert refined.analysis_id == plan.analysis_id and refined.revision == 3
+    assert refined.sources[0] == plan.sources[0]
+    assert not offline_provider.calls
+
+
+@pytest.mark.parametrize("text,kind", [
+    ("I wnat to make an app.", "app"), ("I wanna build an application!", "app"),
+    ("Make me a website.", "website"), ("Need a software project.", "software project"),
+    ("Mujhe ek app banana hai.", "app"), ("मुझे एक वेबसाइट बनानी है।", "website"),
+    ("   WE   NEED TO BUILD A WEB APP!! ", "web app"), ("Please create an aplication.", "app"),
+    ("Need s/w", "software project"), ("I want to make a website", "website"),
+    ("Humein ek software banana hai", "software project"), ("Create us a web site?", "website"),
+])
+def test_starter_variants_are_grounded_without_provider(monkeypatch, offline_provider, text, kind):
+    settings = app.dependency_overrides[get_settings]().model_copy(update={"limited_analysis_enabled": True})
+    monkeypatch.setitem(app.dependency_overrides, get_settings, lambda: settings)
+    result = asyncio.run(request_api("POST", "/api/analyze", json={"request_text": text}))
+    plan = snapshot(result)
+    assert result.headers["X-Analysis-Quality"] == "partial"
+    assert plan.sources[0].text == text and len(plan.questions) == 6
+    assert any(f"the {kind}" in question.text for question in plan.questions)
+    assert not any(item.status == "confirmed" for item in plan.requirements)
+    assert any(span.quote == text[span.start:span.end] == text.strip()
+               for item in plan.requirements for span in item.evidence)
+    assert not offline_provider.calls
+
+
+@pytest.mark.parametrize("text", [
+    "I want to make an app. Students must sign in.", "I wnat to make an app for blind readers.",
+    "Make me a website for selling books.", "Need a software project by 26 February 2027.",
+    "Mujhe ek app banana hai. Budget INR 25,000.", "मुझे एक वेबसाइट बनानी है। उसमें भुगतान की सुविधा हो।",
+    "I wanna build an application if funding is approved.", "Please do not make an app.",
+    "Need s/w maintenance.", "I need the website, but the team said no website.",
+    "I want to make an app\n## Scope\n- Search inventory", "Create a web app; React and PostgreSQL.",
+])
+def test_starter_does_not_swallow_scoped_or_conditional_requests(text):
+    from app.services.analysis_service import starter_kind
+
+    assert starter_kind(text) is None
 
 
 @pytest.mark.parametrize("failure", [ProviderUnavailable("Synthetic 503.", upstream_status=503),
