@@ -218,6 +218,10 @@ The final acceptance test used one Gemini Free Tier request on a frozen 616-char
 
 Offline replay preserved all 128 labeled bookstore source units, all 61 dense-project export requirements, and all seven greenhouse labels. The dense replay correctly left project ownership missing and excluded export field names from its evidence. The live test and replays cover selected cases. See the [release assessment](docs/V1-release.md) for results and deployment requirements.
 
+## Hackathon Round 3
+
+The judge walkthrough, original presentation audit, current verification results, and contribution template are in the [Round 3 submission report](docs/round-3-submission.md). The public bookshop example runs without Gemini.
+
 ## Security, privacy, and limitations
 
 - Provider keys and the signing key stay in the backend environment. A signed snapshot protects integrity during refinement. Production uses a persistent signing key to accept valid snapshots after a restart.
