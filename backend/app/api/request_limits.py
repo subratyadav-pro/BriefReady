@@ -3,6 +3,7 @@
 from collections import OrderedDict, deque
 from contextlib import contextmanager
 from hashlib import sha256
+import json
 from math import ceil
 from threading import Lock
 from time import monotonic
@@ -23,6 +24,10 @@ class RequestThrottled(Exception):
         self.retry_after = max(1, retry_after)
 
 
+class InputBudgetExceeded(Exception):
+    """One request cannot fit in BriefReady's configured input window."""
+
+
 def _expire(events: deque[float], cutoff: float) -> None:
     while events and events[0] <= cutoff:
         events.popleft()
@@ -41,6 +46,7 @@ class RequestLimits:
         self._clients: OrderedDict[str, deque[float]] = OrderedDict()
         self._active: set[tuple[str, str, bytes]] = set()
         self._provider: deque[float] = deque()
+        self._provider_inputs: deque[tuple[float, int]] = deque()
 
     @contextmanager
     def request(self, client: str, operation: str, body: str, settings: Settings):
@@ -78,21 +84,31 @@ class RequestLimits:
             with self._lock:
                 self._active.remove(key)
 
-    def provider_attempt(self, settings: Settings) -> None:
+    def provider_attempt(self, settings: Settings, input_cost: int) -> None:
         with self._lock:
             now = self._clock()
             _expire(self._provider, now - DAY)
             minute = _wait(self._provider, settings.rate_limit_provider_per_minute, MINUTE, now)
             day = _wait(self._provider, settings.rate_limit_provider_per_day, DAY, now)
+            while self._provider_inputs and self._provider_inputs[0][0] <= now - MINUTE:
+                self._provider_inputs.popleft()
+            active_cost = sum(cost for _, cost in self._provider_inputs)
+            excess = input_cost + active_cost - settings.rate_limit_provider_input_tokens_per_minute
+            for timestamp, cost in self._provider_inputs:
+                if excess <= 0:
+                    break
+                excess -= cost
+                minute = max(minute, ceil(timestamp + MINUTE - now))
             if day or minute:
                 raise provider_limit(-max(day, minute) if day else minute)
             self._provider.append(now)
+            self._provider_inputs.append((now, input_cost))
 
 
 def provider_limit(wait: int) -> RequestThrottled:
     if wait < 0:
-        return RequestThrottled("ai_quota_exhausted", "The daily AI usage limit has been reached.", -wait)
-    return RequestThrottled("ai_rate_limited", "Live AI is temporarily busy. Try again shortly.", wait)
+        return RequestThrottled("app_ai_quota_exhausted", "BriefReady reached its daily analysis allowance.", -wait)
+    return RequestThrottled("app_ai_rate_limited", "BriefReady is limiting live checks for a short time.", wait)
 
 
 class BudgetedProvider:
@@ -104,16 +120,25 @@ class BudgetedProvider:
         self._attempts = 0
         self._persistent = persistent
 
-    async def complete(self, **kwargs) -> str:
+    async def complete(self, *, instructions: str, source_data: str, schema: dict, timeout_seconds: float) -> str:
         if self._attempts >= self._settings.llm_max_attempts:
-            raise RequestThrottled("ai_rate_limited", "This check reached its analysis request limit.", 1)
+            raise RequestThrottled("app_ai_rate_limited", "This check reached its analysis request limit.", 1)
         if self._settings.briefready_env == "production" and self._persistent is None:
             raise QuotaUnavailable
+        # Budget prompt, source JSON (including history or repair text), and schema.
+        # UTF-8 bytes plus framing headroom are a conservative local estimate.
+        input_cost = 256 + len(json.dumps(
+            [instructions, source_data, schema], ensure_ascii=False,
+        ).encode("utf-8"))
+        if input_cost > self._settings.rate_limit_provider_input_tokens_per_minute:
+            raise InputBudgetExceeded
         if self._provider is None:
             self._provider = create_provider(self._settings)
         if self._persistent is None:
-            self._limits.provider_attempt(self._settings)
-        elif wait := await self._persistent.provider_wait():
+            self._limits.provider_attempt(self._settings, input_cost)
+        elif wait := await self._persistent.provider_wait(input_cost):
             raise provider_limit(wait)
         self._attempts += 1
-        return await self._provider.complete(**kwargs)
+        return await self._provider.complete(
+            instructions=instructions, source_data=source_data, schema=schema, timeout_seconds=timeout_seconds,
+        )

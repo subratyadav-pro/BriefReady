@@ -4,6 +4,11 @@ const apiBaseUrl = (import.meta.env?.VITE_API_BASE_URL?.trim() ||
   (import.meta.env?.DEV ? 'http://127.0.0.1:8000' : '')).replace(/\/+$/, '');
 const messages = {
   ai_quota_exhausted: 'Live AI has reached its usage limit. Your work is still here.',
+  app_ai_quota_exhausted: 'BriefReady reached its daily analysis allowance. Your work is still here.',
+  provider_quota_exhausted: 'Gemini reported a quota limit. Your work is still here.',
+  app_ai_rate_limited: 'BriefReady is limiting live checks for a short time. Your work is still here.',
+  provider_rate_limited: 'Gemini is limiting live requests temporarily. Your work is still here.',
+  app_ai_input_too_large: 'There’s too much text to check at once. Try shortening your request or answer.',
   ai_rate_limited: 'Live AI is busy. Try again shortly. Your work is still here.',
   client_rate_limited: 'Too many requests from this connection. Wait a little and try again. Your work is still here.',
   quota_unavailable: 'Live checks are temporarily unavailable. Your work is still here. Try again later.',
@@ -20,6 +25,12 @@ const messages = {
   provider_request_rejected: 'We couldn’t check this request. If trying again doesn’t help, contact the person who set up BriefReady.',
   provider_refused: 'We couldn’t use that text. Try describing the project in a different way.',
   provider_timeout: 'Checking took longer than expected. Your work is still here. Try again.',
+};
+
+const quotaSources = {
+  ai_quota_exhausted: 'unknown',
+  app_ai_quota_exhausted: 'application',
+  provider_quota_exhausted: 'gemini',
 };
 
 function waitFor(seconds) {
@@ -54,23 +65,28 @@ export function createBriefReadyClient(baseUrl = apiBaseUrl, fetchRequest = glob
     const data = await response.json().catch(() => null);
     if (!response.ok) {
       const responseCode = data?.error?.code;
-      const code = responseCode === 'ai_quota_exhausted' && response.status !== 429 ? undefined : responseCode;
+      const quotaSource = response.status === 429 && Object.hasOwn(quotaSources, responseCode)
+        ? quotaSources[responseCode] : undefined;
+      const code = Object.hasOwn(quotaSources, responseCode) && !quotaSource ? undefined : responseCode;
       const delay = Number(response.headers.get('Retry-After'));
       const knownDelay = Number.isInteger(delay) && delay >= 1 && delay <= 86_400;
       const waking = !data && /^https:\/\/[a-z0-9-]+\.onrender\.com\/?$/i.test(baseUrl)
         && [502, 503, 504].includes(response.status);
       const timedPrefix = code === 'provider_unavailable' ? 'Live AI is temporarily unavailable.'
-        : code === 'client_rate_limited' ? 'Too many requests from this connection.' : 'Live checks are temporarily busy.';
+        : code === 'client_rate_limited' ? 'Too many requests from this connection.'
+        : code === 'app_ai_rate_limited' ? 'BriefReady is limiting live checks for a short time.'
+        : code === 'provider_rate_limited' ? 'Gemini is limiting live requests temporarily.' : 'Live checks are temporarily busy.';
       const timedMessage = knownDelay && (response.status === 429 || code === 'provider_unavailable')
         ? `${timedPrefix} Try again in ${waitFor(delay)}. Your work is still here.`
         : '';
       const message = waking
         ? 'The server may be waking up. Wait a moment and try again. Your work is still here.'
         : Object.hasOwn(messages, code) ? messages[code] : 'We could not complete that. Try again.';
-      const error = new Error(code === 'ai_quota_exhausted' || code === 'duplicate_submission' || !timedMessage
+      const error = new Error(quotaSource || code === 'duplicate_submission' || !timedMessage
         ? message : timedMessage);
       error.code = code;
-      if (code === 'ai_quota_exhausted' && knownDelay) error.availableAfter = Date.now() + delay * 1000;
+      if (quotaSource) error.quotaSource = quotaSource;
+      if (quotaSource && knownDelay) error.availableAfter = Date.now() + delay * 1000;
       throw error;
     }
     return data;

@@ -145,7 +145,8 @@ async def post_completion(
     retry_after = _retry_after(response.headers.get("Retry-After"))
     if status == 429:
         if gemini and _gemini_daily_quota(response):
-            raise ProviderQuotaExhausted("The Gemini usage quota was reached.", upstream_status=status)
+            raise ProviderQuotaExhausted("The Gemini usage quota was reached.", upstream_status=status,
+                                         retry_after=retry_after)
         raise ProviderRateLimited(
             "The LLM provider rate limit was reached.", upstream_status=status, retry_after=retry_after,
         )
