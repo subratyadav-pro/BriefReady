@@ -25,7 +25,8 @@ COVERAGE_WARNING = "We verified only part of your request. Review the details be
 logger = logging.getLogger("uvicorn.error.briefready.analysis")
 LOCAL_ANALYSIS_WARNING = "This limited plan uses your original words and still needs review."
 AI_UNAVAILABLE_WARNING = "AI analysis is temporarily unavailable. You can start with this limited plan."
-AI_QUOTA_WARNING = "AI usage limit reached. This basic plan uses details we could verify without AI."
+APP_QUOTA_WARNING = "AI usage limit reached. BriefReady reached its daily analysis allowance. This basic plan uses details we could verify without AI."
+PROVIDER_QUOTA_WARNING = "AI usage limit reached. Gemini reported a quota limit. This basic plan uses details we could verify without AI."
 APP_IDEA = re.compile(
     r"(?:(?:please )?(?:i |we )?(?:(?:want|wnat|wnt) to |wanna |would like to |need to )?"
     r"(?:make|build|create|develop)(?: me| us)? |(?:i |we )?(?:need|want) )"
@@ -139,11 +140,11 @@ async def build_analysis(
     return analysis
 
 
-def quota_limited_analysis(history: ClarificationHistory) -> Analysis | None:
+def quota_limited_analysis(history: ClarificationHistory, *, internal: bool) -> Analysis | None:
     analysis = _limited_analysis(history, analysis_id=None, revision=1)
     if not any(item.status == RequirementStatus.CONFIRMED and item.evidence for item in analysis.requirements):
         return None
-    analysis.warnings.append(AI_QUOTA_WARNING)
+    analysis.warnings.append(APP_QUOTA_WARNING if internal else PROVIDER_QUOTA_WARNING)
     return analysis
 
 

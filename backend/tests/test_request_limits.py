@@ -4,7 +4,7 @@ import json
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from app.api.request_limits import RequestLimits
+from app.api.request_limits import RequestLimits, RequestThrottled
 from app.api.routes import get_provider, get_request_limits, get_settings
 from app.config.settings import Settings
 from app.main import app
@@ -97,7 +97,7 @@ def test_provider_budget_counts_repairs_and_keeps_local_refinement_available(con
             provider.output = 'invalid JSON'
             response = await analyze(other)
             assert response.status_code == 429
-            assert response.json()["error"]["code"] == "ai_quota_exhausted"
+            assert response.json()["error"]["code"] == "app_ai_quota_exhausted"
             assert response.headers["Retry-After"] == "86400"
             assert provider.calls == 2
             deadline = next(item for item in snapshot["requirements"] if item["id"].endswith(":delivery_deadline"))
@@ -128,13 +128,13 @@ def test_inflight_duplicate_and_parallel_provider_budget_are_atomic(controls):
                 assert duplicate.status_code == parallel.status_code == 429
                 assert duplicate.json()["error"]["code"] == "duplicate_submission"
                 assert duplicate.headers["Retry-After"] == "1"
-                assert parallel.json()["error"]["code"] == "ai_rate_limited"
+                assert parallel.json()["error"]["code"] == "app_ai_rate_limited"
                 assert provider.calls == 1
             finally:
                 provider.release.set()
                 result = await first
             assert result.status_code == 200
-            assert (await analyze(http)).json()["error"]["code"] == "ai_rate_limited"
+            assert (await analyze(http)).json()["error"]["code"] == "app_ai_rate_limited"
 
     asyncio.run(scenario())
 
@@ -147,7 +147,22 @@ def test_upstream_rate_limit_code_remains_distinct(controls):
         async with client() as http:
             response = await analyze(http)
             assert response.status_code == 429
-            assert response.json()["error"]["code"] == "rate_limited"
+            assert response.json()["error"]["code"] == "provider_rate_limited"
             assert response.headers["Retry-After"] == "7"
 
     asyncio.run(scenario())
+
+
+def test_input_budget_window_releases_only_after_enough_weight_expires(controls):
+    clock, settings, _ = controls
+    limits = RequestLimits(clock=lambda: clock[0])
+    settings.rate_limit_provider_input_tokens_per_minute = 1000
+    limits.provider_attempt(settings, 200)
+    clock[0] += 15
+    limits.provider_attempt(settings, 600)
+    with pytest.raises(RequestThrottled) as blocked:
+        limits.provider_attempt(settings, 500)
+    assert blocked.value.code == "app_ai_rate_limited"
+    assert blocked.value.retry_after == 60
+    clock[0] += 60
+    limits.provider_attempt(settings, 500)

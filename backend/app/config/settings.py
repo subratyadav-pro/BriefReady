@@ -41,6 +41,7 @@ class Settings(BaseSettings):
     rate_limit_client_per_minute: int = Field(default=30, ge=1, le=10_000)
     rate_limit_provider_per_minute: int = Field(default=10, ge=1, le=10_000)
     rate_limit_provider_per_day: int = Field(default=100, ge=1, le=100_000)
+    rate_limit_provider_input_tokens_per_minute: int = Field(default=200_000, ge=1, le=10_000_000)
 
     @property
     def cors_origins(self) -> list[str]:

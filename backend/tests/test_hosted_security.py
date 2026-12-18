@@ -10,7 +10,7 @@ from app.api.persistent_quota import PersistentQuota, RESERVE
 from app.api.request_limits import RequestLimits
 from app.config.settings import Settings
 from app.main import app
-from app.services.llm_provider import ProviderUnavailable
+from app.services.llm_provider import ProviderQuotaExhausted, ProviderUnavailable
 
 
 ORIGIN = "https://synthetic-demo.upstash.io"
@@ -32,20 +32,25 @@ class SharedRestStore:
         assert command[:2] == ["EVAL", RESERVE]
         count = int(command[2])
         keys = command[3:3 + count]
-        limits = list(map(int, command[5 + count::2]))
-        windows = list(map(int, command[4 + count::2]))
+        limits = list(map(int, command[5 + count:-1:2]))
+        windows = list(map(int, command[4 + count:-1:2]))
+        input_cost = int(command[-1])
+        weights = [1] * count
+        if input_cost:
+            assert keys[-1].endswith(":provider:input-minute")
+            weights[-1] = input_cost
         async with self.lock:
             self.commands.append(keys)
             if self.unavailable:
                 return httpx.Response(503, json={"error": "synthetic-quota-token"})
-            delay = max((window for key, window, limit in zip(keys, windows, limits, strict=True)
-                         if self.counts[key] >= limit), default=0)
-            if delay and any(window == 86_400 and self.counts[key] >= limit
-                             for key, window, limit in zip(keys, windows, limits, strict=True)):
+            denied = [window for key, window, limit, weight in zip(keys, windows, limits, weights, strict=True)
+                      if self.counts[key] + weight > limit]
+            delay = max(denied, default=0)
+            if 86_400 in denied:
                 delay = -delay
             if not delay:
-                for key in keys:
-                    self.counts[key] += 1
+                for key, weight in zip(keys, weights, strict=True):
+                    self.counts[key] += weight
             return httpx.Response(200, json={"result": delay})
 
 
@@ -99,7 +104,7 @@ def test_shared_admission_and_provider_limits_survive_restart_and_concurrent_cli
             ))
             assert sorted(response.status_code for response in responses) == [200] * 3 + [429] * 3
             for denied in (result for result in responses if result.status_code == 429):
-                assert denied.json()["error"]["code"] == "ai_quota_exhausted"
+                assert denied.json()["error"]["code"] == "app_ai_quota_exhausted"
                 assert denied.headers["Retry-After"] == "86400"
             assert refined.json()["analysis_id"] == snapshot["analysis_id"]
 
@@ -146,6 +151,66 @@ def test_quota_storage_failure_is_sanitized_and_fails_closed(hosted):
     assert not called
 
 
+def test_weighted_input_budget_is_shared_and_rejection_does_not_spend_request_slots(hosted):
+    settings, store, _ = hosted
+    settings.rate_limit_provider_input_tokens_per_minute = 1000
+
+    async def run():
+        first = PersistentQuota(settings, transport=httpx.MockTransport(store.respond))
+        second = PersistentQuota(settings, transport=httpx.MockTransport(store.respond))
+        results = await asyncio.gather(first.provider_wait(600), second.provider_wait(600))
+        assert sorted(results) == [0, 60]
+        assert store.counts == {
+            "briefready:{v1-quota}:provider:minute": 1,
+            "briefready:{v1-quota}:provider:day": 1,
+            "briefready:{v1-quota}:provider:input-minute": 600,
+        }
+        assert await second.provider_wait(400) == 0
+        assert await first.provider_wait(1) == 60
+
+    asyncio.run(run())
+
+
+def test_single_request_above_input_allowance_never_reaches_provider(hosted):
+    settings, store, calls = hosted
+    settings.rate_limit_provider_input_tokens_per_minute = 1
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://backend.example.org") as client:
+            response = await client.post("/api/analyze", json={"request_text": "Build a portfolio website."})
+            assert response.status_code == 413
+            assert response.json()["error"]["code"] == "app_ai_input_too_large"
+
+    asyncio.run(run())
+    assert not calls
+    assert len(store.commands) == 1 and ":client:" in store.commands[0][0]
+
+
+def test_upstream_quota_basic_plan_identifies_gemini_as_the_source(hosted, monkeypatch):
+    settings, _, calls = hosted
+    settings.limited_analysis_enabled = True
+
+    class DailyLimit:
+        async def complete(self, **kwargs):
+            calls.append(1)
+            raise ProviderQuotaExhausted("Synthetic quota exhaustion.", upstream_status=429)
+
+    monkeypatch.setitem(app.dependency_overrides, routes.get_provider, DailyLimit)
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://backend.example.org") as client:
+            response = await client.post("/api/analyze", json={"request_text": "Build a portfolio website."})
+            assert response.status_code == 200
+            assert response.headers["X-Analysis-Quality"] == "partial"
+            assert any(w.startswith("AI usage limit reached. Gemini") for w in response.json()["warnings"])
+            settings.limited_analysis_enabled = False
+            response = await client.post("/api/analyze", json={"request_text": "Build a portfolio website."})
+            assert response.status_code == 429 and response.json()["error"]["code"] == "provider_quota_exhausted"
+
+    asyncio.run(run())
+    assert len(calls) == 2
+
+
 @pytest.mark.parametrize("with_budget", [False, True])
 def test_retry_must_reserve_a_second_provider_slot(hosted, monkeypatch, with_budget):
     settings, store, calls = hosted
@@ -177,7 +242,7 @@ def test_retry_must_reserve_a_second_provider_slot(hosted, monkeypatch, with_bud
                 assert plan["snapshot_token"]
             else:
                 assert response.status_code == 429
-                assert response.json()["error"]["code"] == "ai_quota_exhausted"
+                assert response.json()["error"]["code"] == "app_ai_quota_exhausted"
 
     asyncio.run(run())
     assert len(calls) == 1
@@ -206,7 +271,7 @@ def test_deterministic_refinement_uses_client_admission_but_no_exhausted_provide
                 answer | {"answer": "Deliver by 26 February 2027 if the board approves."},
             ]})
             assert complex_result.status_code == 429
-            assert complex_result.json()["error"]["code"] == "ai_quota_exhausted"
+            assert complex_result.json()["error"]["code"] == "app_ai_quota_exhausted"
             assert len(called) == 1
             tampered = simple.json() | {"brief": "Changed after signing"}
             rejection = await client.post("/api/refine", json={"previous": tampered, "edits": [

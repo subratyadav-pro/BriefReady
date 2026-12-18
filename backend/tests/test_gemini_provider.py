@@ -124,7 +124,7 @@ def test_gemini_distinguishes_exhausted_usage_from_short_rate_limits(quota_id, q
     with pytest.raises(expected) as error:
         complete(lambda request: httpx.Response(429, json=payload, headers={"Retry-After": "15"}))
     assert "PRIVATE PROVIDER BODY" not in str(error.value)
-    assert error.value.retry_after == (15 if expected is ProviderRateLimited else None)
+    assert error.value.retry_after == 15
 
 
 @pytest.mark.parametrize(("payload", "expected"), [
