@@ -58,8 +58,14 @@ async def build_decisions(
     decisions = analyse_missing_decisions(
         extraction.candidates, history.sources, context=context, clarifications=history.answers,
     )
-    return replace(decisions, incomplete=extraction._incomplete, source_incomplete=extraction._coverage_limited,
-                   coverage_limited=bool(decisions.coverage_limited or extraction._coverage_limited or decisions.unsupported_candidates
+    verified = {(span.source_id, span.start, span.end, span.quote)
+                for item in decisions.requirements if item.status == RequirementStatus.CONFIRMED
+                for span in item.evidence if item.requirement.strip() == span.quote.strip()}
+    source_incomplete = extraction._coverage_limited and (
+        not extraction._uncovered or not verified.issuperset(extraction._uncovered)
+    )
+    return replace(decisions, incomplete=extraction._incomplete, source_incomplete=source_incomplete,
+                   coverage_limited=bool(decisions.coverage_limited or source_incomplete or decisions.unsupported_candidates
                                          or not decisions.supported_candidates))
 
 

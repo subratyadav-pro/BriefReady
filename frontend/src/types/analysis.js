@@ -47,6 +47,20 @@ export function decisionProgress(requirements, categories) {
   return { ...counts, total, percent: total ? Math.round(100 * counts.confirmed / total) : null };
 }
 
+export function provisionalDecisionProgress(requirements) {
+  const counts = { confirmed: 0, unclear: 0, missing: 0 };
+  let confirmed = 0;
+  let total = 0;
+  for (const item of requirements) {
+    counts[item.status] += 1;
+    if (item.status !== 'missing' && item.evidence?.length) {
+      total += 1;
+      if (item.status === 'confirmed') confirmed += 1;
+    }
+  }
+  return { counts, confirmed, total, percent: total ? Math.round(100 * confirmed / total) : null };
+}
+
 export function inputError(text, limit, label) {
   if (!text.trim()) return `Enter ${label}.`;
   if (characterCount(text) > limit) return `Use at most ${limit.toLocaleString('en-US')} characters.`;

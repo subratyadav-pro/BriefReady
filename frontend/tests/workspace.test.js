@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createBriefReadyClient } from '../src/api/briefReadyClient.js';
 import { ANSWER_LIMIT, REQUEST_LIMIT, characterCount, decisionProgress, evidenceSegments, inputError, linkedAnswers, scopePrioritySummary } from '../src/types/analysis.js';
+import { provisionalDecisionProgress } from '../src/types/analysis.js';
 import { copyText, downloadText, inlineMarkdown, markdownBlocks } from '../src/types/output.js';
 import { clientBrief, clientExplanation, clientQuestion, questionWhy } from '../src/types/clientCopy.js';
 import { checklistEntries, checklistMarkdown, emptyChecklist, updateChecklist } from '../src/types/checklist.js';
@@ -121,6 +122,15 @@ test('decision progress counts each applicable decision without depending on top
   assert.deepEqual(decisionProgress(requirements, [categories[1]]), {
     confirmed: 0, unclear: 0, missing: 0, total: 0, percent: null,
   });
+});
+
+test('provisional decision counts include known gaps while the percentage uses evidence-backed decisions', () => {
+  const proof = [{}];
+  assert.deepEqual(provisionalDecisionProgress([
+    { status: 'confirmed', evidence: proof }, { status: 'unclear', evidence: proof },
+    { status: 'unclear', evidence: [] }, { status: 'missing', evidence: [] },
+  ]), { counts: { confirmed: 1, unclear: 2, missing: 1 }, confirmed: 1, total: 2, percent: 50 });
+  assert.equal(provisionalDecisionProgress([{ status: 'missing', evidence: [] }]).percent, null);
 });
 
 test('checklist edits, exclusions, additions and reset stay outside the signed snapshot', () => {

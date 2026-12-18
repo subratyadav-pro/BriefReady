@@ -127,6 +127,7 @@ def parse_candidates(
                 source_id, len(verified), len(reconciled), len(verified) - len(reconciled))
     output = ExtractionResult(candidates=reconciled)
     output._coverage_limited = getattr(raw, "coverage_limited", False)
+    output._uncovered = getattr(raw, "uncovered", ())
     output._incomplete = len(reconciled) < len(result.candidates) or any(
         candidate.ambiguity == UNVERIFIED_CONFLICT_WARNING for candidate in reconciled
     )
