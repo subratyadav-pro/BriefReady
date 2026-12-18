@@ -1060,7 +1060,7 @@ def test_recovers_conflict_and_asks_specific_questions_without_duplicate_confirm
 
 @pytest.mark.parametrize(("upstream", "status", "code", "stage"), [
     (503, 503, "provider_unavailable", "unspecified"),
-    (429, 429, "rate_limited", "unspecified"),
+    (429, 429, "provider_rate_limited", "unspecified"),
     (504, 504, "provider_timeout", "unspecified"),
     (413, 502, "provider_payload_too_large", "unspecified"),
     (400, 502, "provider_request_rejected", "unspecified"),

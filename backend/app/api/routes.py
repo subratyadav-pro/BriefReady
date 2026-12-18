@@ -27,15 +27,15 @@ from ..services.refinement_service import refine_analysis
 from ..services.snapshot_integrity import SnapshotIntegrityError, SnapshotSigner
 from .errors import ANALYSIS_ERRORS, error_response
 from .persistent_quota import PersistentQuota, QuotaUnavailable
-from .request_limits import BudgetedProvider, RequestLimits, RequestThrottled
+from .request_limits import BudgetedProvider, InputBudgetExceeded, RequestLimits, RequestThrottled
 
 logger = logging.getLogger(__name__)
 trace_logger = logging.getLogger("uvicorn.error.briefready.requests")
 
 PROVIDER_FAILURES = {
     ProviderConfigurationError: (502, ("provider_configuration_error", "Live AI setup needs attention.")),
-    ProviderRateLimited: (429, None),
-    ProviderQuotaExhausted: (429, ("ai_quota_exhausted", "The AI provider usage quota has been reached.")),
+    ProviderRateLimited: (429, ("provider_rate_limited", "The AI provider is limiting requests temporarily.")),
+    ProviderQuotaExhausted: (429, ("provider_quota_exhausted", "The AI provider reported that its usage quota was reached.")),
     ProviderTimeout: (504, None),
     InvalidProviderOutput: (502, ("provider_invalid_output", "The analysis provider returned an invalid result.")),
     UnusableAnalysis: (502, ("analysis_unusable", "We could not verify enough of this request to make a project plan.")),
@@ -74,8 +74,15 @@ class LimitedBodyRoute(APIRoute):
                 raise
             except SnapshotIntegrityError:
                 return error_response(400)
+            except InputBudgetExceeded:
+                return error_response(413, {"X-Request-ID": request.state.request_id}, detail=(
+                    "app_ai_input_too_large", "This request is too large for BriefReady to analyze in one check.",
+                ))
             except RequestThrottled as exc:
-                return error_response(429, {"Retry-After": str(exc.retry_after)}, detail=(exc.code, str(exc)))
+                logger.info("Application limit operation=%s code=%s retry_after=%d request_id=%s",
+                            self.name, exc.code, exc.retry_after, request.state.request_id)
+                return error_response(429, {"Retry-After": str(exc.retry_after), "X-Request-ID": request.state.request_id},
+                                      detail=(exc.code, str(exc)))
             except QuotaUnavailable:
                 logger.warning("Production quota storage unavailable request_id=%s", request.state.request_id)
                 return error_response(503, {"X-Request-ID": request.state.request_id})
@@ -92,7 +99,7 @@ class LimitedBodyRoute(APIRoute):
                     request.state.request_id,
                 )
                 delay = exc.retry_after
-                headers = {"Retry-After": str(delay)} if type(delay) is int and 1 <= delay <= 3600 else None
+                headers = {"Retry-After": str(delay)} if type(delay) is int and 1 <= delay <= 86_400 else None
                 return error_response(status, {**(headers or {}), "X-Request-ID": request.state.request_id,
                                                "X-Analysis-Quality": "failed"}, detail=detail)
             except Exception:
@@ -180,13 +187,14 @@ async def analyze(
         try:
             analysis = await build_analysis(history, settings=settings, provider=budgeted)
         except (ProviderQuotaExhausted, RequestThrottled) as exc:
-            if not settings.limited_analysis_enabled or (
-                isinstance(exc, RequestThrottled) and exc.code != "ai_quota_exhausted"
-            ):
+            internal = isinstance(exc, RequestThrottled)
+            if not settings.limited_analysis_enabled or (internal and exc.code != "app_ai_quota_exhausted"):
                 raise
-            analysis = quota_limited_analysis(history)
+            analysis = quota_limited_analysis(history, internal=internal)
             if analysis is None:
                 raise
+            logger.info("Quota fallback source=%s retry_after=%s request_id=%s",
+                        "application" if internal else "gemini", exc.retry_after, http_request.state.request_id)
         record_response_quality(http_request, analysis)
         return SnapshotSigner(settings).sign(analysis)
 

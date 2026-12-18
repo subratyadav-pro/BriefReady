@@ -1,6 +1,12 @@
 import { useEffect, useRef } from 'react';
 
-export default function QuotaDialog({ availableAfter, onDismiss, onDemo, onBasic }) {
+const messages = {
+  application: 'BriefReady reached its daily analysis allowance. Full analysis can resume as that allowance becomes available.',
+  gemini: 'Gemini reported a quota limit. Full analysis can resume when Gemini makes more requests available.',
+  unknown: 'Live analysis has reached a usage limit. You can try again later.',
+};
+
+export default function QuotaDialog({ source, availableAfter, onDismiss, onDemo, onBasic }) {
   const dialog = useRef(null);
   useEffect(() => {
     const element = dialog.current;
@@ -12,7 +18,7 @@ export default function QuotaDialog({ availableAfter, onDismiss, onDemo, onBasic
     onCancel={(event) => { event.preventDefault(); onDismiss(); }}>
     <h2 id="quota-title">AI usage limit reached</h2>
     <div id="quota-description">
-      <p>BriefReady has reached its AI usage limit. Full analysis will be available when the limit resets.</p>
+      <p>{messages[source] ?? messages.unknown}</p>
       {onBasic && <p>You can open a basic plan built from details we could verify in your request. It may leave some details out.</p>}
       <p>Your project details and clarification answers have been preserved. You can continue editing or explore the offline demonstration.</p>
       {availableAfter && <p>Try again after <time dateTime={new Date(availableAfter).toISOString()}>

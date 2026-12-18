@@ -37,8 +37,10 @@ services:
       - key: LIMITED_ANALYSIS_ENABLED
         value: "true"
       - key: RATE_LIMIT_CLIENT_PER_MINUTE
-        value: "8"
+        value: "5"
       - key: RATE_LIMIT_PROVIDER_PER_MINUTE
-        value: "3"
+        value: "10"
       - key: RATE_LIMIT_PROVIDER_PER_DAY
-        value: "12"
+        value: "300"
+      - key: RATE_LIMIT_PROVIDER_INPUT_TOKENS_PER_MINUTE
+        value: "200000"
