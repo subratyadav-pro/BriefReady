@@ -98,6 +98,30 @@ def test_only_verified_background_may_be_excluded_from_coverage():
     assert prepared.expand(wire(list(range(1, 28)), context=[28, 29])).coverage_limited
 
 
+@pytest.mark.parametrize(("omitted", "partial"), [
+    ("Fixed development budget: INR 25,000.", False),
+    ("Staff must make the opening day a success.", True),
+])
+def test_indexed_coverage_can_be_reconciled_only_by_a_confirmed_full_passage(omitted, partial):
+    from app.engine.clarification_history import ClarificationHistory
+    from app.services.analysis_service import COVERAGE_WARNING, build_analysis
+
+    source = prepare_original("\n".join([*dense_lines(24), omitted]))
+
+    class SparseProvider:
+        async def complete(self, **kwargs):
+            return indexed(source).expand(wire(list(range(1, 25))))
+
+    result = asyncio.run(build_analysis(
+        ClarificationHistory((source,)), settings=Settings(_env_file=None), provider=SparseProvider(),
+    ))
+    assert (COVERAGE_WARNING in result.warnings) is partial
+    if not partial:
+        item = next(row for row in result.requirements if row.id == "decision:budget")
+        assert item.status == "confirmed"
+        assert item.evidence[0].quote == omitted
+
+
 def test_opposing_verified_passages_across_sections_keep_both_evidence_spans():
     source = prepare_original("Operators must export reports.\n\n## Later instructions\n"
                               "Operators must not export reports.\n" + "\n".join(dense_lines(24)))
