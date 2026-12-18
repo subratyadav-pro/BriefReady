@@ -20,12 +20,18 @@ export default function ReadinessPanel({ readiness, requirements = [], previousS
     const progress = provisionalDecisionProgress(requirements);
     return <aside className="panel readiness-panel" aria-labelledby="readiness-title">
       <h2 id="readiness-title">Project readiness unavailable</h2>
-      <p>Overall readiness will be available once we can verify enough of your request.</p>
+      <div className="readiness-summary">
+        <div className="score-ring score-ring-pending" aria-hidden="true"><div>—</div></div>
+        <div>
+          <p className="score-caption">Pending verification</p>
+          <p className="muted">Overall readiness needs a more complete check of your request.</p>
+        </div>
+      </div>
       <section className="decision-progress" aria-labelledby="decision-progress-title">
         <h3 id="decision-progress-title">Provisional decision progress</h3>
         <p>Additional requirements may still be missing from this assessment. The percentage covers decisions we could link to your request or answers.</p>
         {progress.percent === null ? <p className="muted">No decisions with source evidence to count yet.</p> : <>
-          <p className="decision-percent"><strong>{progress.percent}%</strong> of decisions with source evidence confirmed</p>
+          <p className="decision-percent"><strong>{progress.confirmed} of {progress.total}</strong> decisions with source evidence confirmed ({progress.percent}%)</p>
           <meter min={0} max={100} value={progress.percent} aria-label="Provisional decision progress"
             aria-valuetext={`${progress.confirmed} of ${progress.total} decisions with source evidence confirmed`} />
         </>}

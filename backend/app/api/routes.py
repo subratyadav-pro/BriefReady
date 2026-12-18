@@ -15,7 +15,9 @@ from ..engine.clarification_history import ClarificationHistory
 from ..engine.input_processor import prepare_original
 from ..schemas.analysis import MAX_BODY_BYTES, Analysis
 from ..schemas.requests import AnalyzeRequest, RefineRequest
-from ..services.analysis_service import COVERAGE_WARNING, INCOMPLETE_WARNING, UnusableAnalysis, build_analysis
+from ..services.analysis_service import (
+    COVERAGE_WARNING, INCOMPLETE_WARNING, UnusableAnalysis, build_analysis, quota_limited_analysis,
+)
 from ..services.llm_provider import (
     InvalidProviderOutput, LLMProvider, ProviderConfigurationError, ProviderError, ProviderPayloadTooLarge,
     ProviderQuotaExhausted, ProviderRateLimited,
@@ -175,7 +177,16 @@ async def analyze(
         trace_logger.info("Analysis started request_id=%s source_id=%s characters=%d", http_request.state.request_id,
                     history.sources[0].source_id, len(request.request_text))
         budgeted = BudgetedProvider(settings, limits, provider, quota)
-        analysis = await build_analysis(history, settings=settings, provider=budgeted)
+        try:
+            analysis = await build_analysis(history, settings=settings, provider=budgeted)
+        except (ProviderQuotaExhausted, RequestThrottled) as exc:
+            if not settings.limited_analysis_enabled or (
+                isinstance(exc, RequestThrottled) and exc.code != "ai_quota_exhausted"
+            ):
+                raise
+            analysis = quota_limited_analysis(history)
+            if analysis is None:
+                raise
         record_response_quality(http_request, analysis)
         return SnapshotSigner(settings).sign(analysis)
 

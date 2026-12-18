@@ -28,7 +28,7 @@ from ..schemas.extraction import CandidateBasis, CandidateQuote, RequirementCand
 from ..schemas.requests import RefineRequest, RequirementEdit
 from .analysis_service import (
     AI_UNAVAILABLE_WARNING, COVERAGE_WARNING, INCOMPLETE_WARNING, LOCAL_ANALYSIS_WARNING,
-    assemble_analysis, build_decisions,
+    assemble_analysis, build_decisions, starter_kind,
 )
 from .llm_provider import LLMProvider
 
@@ -54,6 +54,10 @@ UNSPECIFIED_OWNER = re.compile(
     re.I,
 )
 AFFIRMATION = re.compile(r"(?:yes(?:,? (?:follow|keep) (?:it|that instruction))?|keep that instruction)[.!]?", re.I)
+STARTER_PLATFORMS = re.compile(
+    r"(?:(?:platform:\s*|run on |use )?)(?:the web|web|web browsers?|Android|iOS|iPhone|Windows|macOS|Linux)"
+    r"(?:(?:, | and |, and )(?:the web|web|web browsers?|Android|iOS|iPhone|Windows|macOS|Linux))*[.!]?", re.I,
+)
 
 
 def _numeric_quote(answer: Clarification) -> str | None:
@@ -311,6 +315,10 @@ def _deterministic_answer(
     if any(rule.search(text) for rule in (FEATURE_CONDITION, TENTATIVE, VAGUE, NEGATION)):
         return None
     quote = CandidateQuote(source_id=latest.source_id, quote=text)
+    if (item.id == f"{SLOT_PREFIX}platform" and item.status == RequirementStatus.MISSING
+            and starter_kind(history.sources[0].text) and STARTER_PLATFORMS.fullmatch(text)):
+        selected = _reclassify(item, text, history, [quote])
+        return selected if selected.status == RequirementStatus.CONFIRMED else None
     if AFFIRMATION.fullmatch(text) and question.text.endswith("Should we follow that instruction or change it?"):
         if len(item.evidence) != 1 or item.requirement.strip() != item.evidence[0].quote.strip():
             return None
