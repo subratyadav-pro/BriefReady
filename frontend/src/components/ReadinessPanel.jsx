@@ -1,6 +1,14 @@
-import { categoryLabel, decisionProgress } from '../types/analysis.js';
+import { categoryLabel, decisionProgress, provisionalDecisionProgress } from '../types/analysis.js';
 import { categoryExplanation, detailTitle } from '../types/clientCopy.js';
 import { EmptyState, StatusBadge } from './WorkspaceUI.jsx';
+
+function DecisionCounts({ confirmed, unclear, missing }) {
+  return <dl className="decision-counts">
+    <div><dt>Confirmed</dt><dd>{confirmed}</dd></div>
+    <div><dt>Unclear</dt><dd>{unclear}</dd></div>
+    <div><dt>Missing</dt><dd>{missing}</dd></div>
+  </dl>;
+}
 
 export default function ReadinessPanel({ readiness, requirements = [], previousScore, onBlocker, limited = false }) {
   if (!readiness) return <aside className="panel readiness-panel" aria-labelledby="readiness-title">
@@ -8,10 +16,23 @@ export default function ReadinessPanel({ readiness, requirements = [], previousS
     <EmptyState title="Your progress will appear here">Check your request or try the example.</EmptyState>
   </aside>;
 
-  if (limited) return <aside className="panel readiness-panel" aria-labelledby="readiness-title">
-    <h2 id="readiness-title">Progress unavailable</h2>
-    <p>We could only check part of your request. You can review the details we found, but there is too little information to score your progress reliably.</p>
-  </aside>;
+  if (limited) {
+    const progress = provisionalDecisionProgress(requirements);
+    return <aside className="panel readiness-panel" aria-labelledby="readiness-title">
+      <h2 id="readiness-title">Project readiness unavailable</h2>
+      <p>Overall readiness will be available once we can verify enough of your request.</p>
+      <section className="decision-progress" aria-labelledby="decision-progress-title">
+        <h3 id="decision-progress-title">Provisional decision progress</h3>
+        <p>Additional requirements may still be missing from this assessment. The percentage covers decisions we could link to your request or answers.</p>
+        {progress.percent === null ? <p className="muted">No decisions with source evidence to count yet.</p> : <>
+          <p className="decision-percent"><strong>{progress.percent}%</strong> of decisions with source evidence confirmed</p>
+          <meter min={0} max={100} value={progress.percent} aria-label="Provisional decision progress"
+            aria-valuetext={`${progress.confirmed} of ${progress.total} decisions with source evidence confirmed`} />
+        </>}
+        <DecisionCounts {...progress.counts} />
+      </section>
+    </aside>;
+  }
 
   const { score, resolved_categories, total_applicable_categories, categories, blocker_ids } = readiness;
   const difference = Number.isInteger(previousScore) && Number.isInteger(score) ? score - previousScore : null;
@@ -46,11 +67,7 @@ export default function ReadinessPanel({ readiness, requirements = [], previousS
         <meter min={0} max={100} value={progress.percent} aria-label="Decision progress"
           aria-valuetext={`${progress.confirmed} of ${progress.total} decisions confirmed`} />
       </>}
-      <dl className="decision-counts">
-        <div><dt>Confirmed</dt><dd>{progress.confirmed}</dd></div>
-        <div><dt>Unclear</dt><dd>{progress.unclear}</dd></div>
-        <div><dt>Missing</dt><dd>{progress.missing}</dd></div>
-      </dl>
+      <DecisionCounts confirmed={progress.confirmed} unclear={progress.unclear} missing={progress.missing} />
       {score === 0 && progress.confirmed > 0 && <p className="decision-reassurance">
         You’ve already clarified {progress.confirmed} {progress.confirmed === 1 ? 'decision' : 'decisions'}.
         Project readiness rises when a whole topic is clear.
