@@ -111,6 +111,14 @@ Hosted checks returned HTTP 413 for an oversized request, HTTP 200 for a provide
 
 V1.0.1 uses application commit `1a09442e1e0f39045342a7255a1e32408e2bf5f0`. It passed 504 offline checks with zero failures or skips, 150 post-merge checks, and both production builds and bundle scans. Mocked tests verified short transient retries, long retry hints, independent Redis reservations for retries, outage fallback, and fail-closed behavior when Redis is unavailable.
 
+## Unified analysis reliability verification
+
+The pending readiness indicator keeps the category score unavailable for partial assessments. The adjacent decision meter uses source-backed decisions. The connection status reports backend health. With `LIMITED_ANALYSIS_ENABLED=true`, short project ideas can start without an AI request, and a daily-limit response can offer a basic plan when the backend can verify explicit details. Redis admission and provider reservations remain in effect.
+
+The private offline suite passed 535 checks with zero failures or skips. Both production build modes passed bundle scans. Chromium verified full and pending readiness at desktop, tablet, and mobile widths.
+
+The frozen 30-specification benchmark passed 30/30 with injected extraction candidates. It retained all 250 expected facts, matched all 270 evidence spans exactly, and produced no false confirmations, false uncertainty, false missing decisions, or duplicate questions for the same decision. These measurements evaluate the offline pipeline with known candidates. Hosted acceptance of the full workflow and the original canteen response remain unverified.
+
 On December 17, 2026, the exact request “i want to make an app” returned HTTP 200 in 0.89 seconds through the provider-free path. It produced six starter questions, preserved the source wording, and showed a limited plan without a readiness score in the workspace. One authorized synthetic live analysis returned HTTP 200 in 4.67 seconds. It confirmed all six decisions selected for the acceptance gate, returned 14 exact evidence spans, and calculated 78% readiness. It missed an explicit content-ownership statement, so that decision still appeared as missing.
 
 Hosted browser checks passed on desktop, tablet, and mobile using a simulated quota response. A provider-free signed refinement passed live Redis admission and advanced the assessment revision. The live analysis was bounded to at most two upstream Gemini calls. Provider-side usage telemetry was unavailable, so the exact upstream attempt count and live retry behavior remain unverified.

@@ -15,6 +15,8 @@ import LandingPage from './LandingPage.jsx';
 
 const firstEvidence = (analysis) => analysis.requirements.find((item) => item.status === 'confirmed' && item.evidence.length)
   ?? analysis.requirements.find((item) => item.evidence.length);
+const isLimitedAssessment = (analysis) => analysis?.warnings.some((warning) =>
+  warning.startsWith('We verified only part') || warning.startsWith('Some conflicting details'));
 
 export default function AnalysisWorkspace({ client = briefReadyClient }) {
   const [started, setStarted] = useState(false);
@@ -136,20 +138,28 @@ export default function AnalysisWorkspace({ client = briefReadyClient }) {
     }
   }
 
+  function openAssessment(next) {
+    setLive(next);
+    setLivePreviousScore(null);
+    setLiveDrafts({});
+    setLiveBrief(null);
+    setLiveChecklist(emptyChecklist);
+    setErrors({});
+    showStage('requirements');
+    setSelectionVersion((version) => version + 1);
+    resetSelection(next);
+    setFeedback('Your plan is ready.');
+  }
+
   function analyze() {
     return run('analyze', async () => {
       const next = await client.analyze(text);
       setHealth('online');
-      setLive(next);
-      setLivePreviousScore(null);
-      setLiveDrafts({});
-      setLiveBrief(null);
-      setLiveChecklist(emptyChecklist);
-      setErrors({});
-      showStage('requirements');
-      setSelectionVersion((version) => version + 1);
-      resetSelection(next);
-      setFeedback('Your plan is ready.');
+      if (next.warnings.some((warning) => warning.startsWith('AI usage limit reached.'))) {
+        setQuotaNotice({ basicPlan: next });
+        return;
+      }
+      openAssessment(next);
     });
   }
 
@@ -159,7 +169,7 @@ export default function AnalysisWorkspace({ client = briefReadyClient }) {
       if (next.analysis_id !== live.analysis_id || next.revision !== live.revision + 1) {
         throw new Error('We couldn’t update your plan. Your last version is still here.');
       }
-      setLivePreviousScore(live.readiness.score);
+      setLivePreviousScore(isLimitedAssessment(live) ? null : live.readiness.score);
       setLive(next);
       setHealth('online');
       if (changes.answers) setLiveDrafts({});
@@ -209,6 +219,10 @@ export default function AnalysisWorkspace({ client = briefReadyClient }) {
 
   return <>
     {quotaNotice && <QuotaDialog availableAfter={quotaNotice.availableAfter}
+      onBasic={quotaNotice.basicPlan ? () => {
+        openAssessment(quotaNotice.basicPlan);
+        setQuotaNotice(null);
+      } : undefined}
       onDismiss={() => setQuotaNotice(null)} onDemo={() => { setQuotaNotice(null); enter(true); }} />}
     <a className="skip-link" href="#main-workspace">Skip to project plan</a>
     <header className="app-header">
@@ -219,8 +233,8 @@ export default function AnalysisWorkspace({ client = briefReadyClient }) {
         }}><span className="brand-mark" aria-hidden="true"><i /><i /><i /></span>BriefReady</button>
         {started && <div className="header-actions">
           {!demo && <button type="button" className="health-button" onClick={recheckHealth} disabled={health === 'checking'}
-            title="Check the connection">
-            <i className={`health-dot ${health}`} />{health === 'online' ? 'Ready to check requests' : health === 'offline' ? 'Can’t connect' : 'Checking connection'}
+            title="Check the server connection. This does not check AI availability.">
+            <i className={`health-dot ${health}`} />{health === 'online' ? 'Server connected' : health === 'offline' ? 'Can’t connect to server' : 'Checking server connection'}
           </button>}
           {!offlineDemoOnly && <button type="button" className="button button-small" onClick={() => enter(!demo)} disabled={busy}>
             {demo ? 'Back to my project' : 'Try an example'} <span aria-hidden="true">↗</span>
@@ -258,7 +272,8 @@ export default function AnalysisWorkspace({ client = briefReadyClient }) {
             </p>}
             {analysis.warnings.filter((warning) => warning.startsWith('Some conflicting details') ||
               warning.startsWith('We verified only part') || warning.startsWith('This limited plan') ||
-              warning.startsWith('AI analysis is temporarily unavailable')).map((warning) =>
+              warning.startsWith('AI analysis is temporarily unavailable') ||
+              warning.startsWith('AI usage limit reached.')).map((warning) =>
               <p className="quiet-note" role="status" key={warning}>{warning}</p>)}
             {tab === 'requirements' && <RequirementsPanel key={`${mode}-${analysis.analysis_id}-${selectionVersion}`}
               requirements={analysis.requirements} selectedId={selectedId} onSelect={selectRequirement}
@@ -288,8 +303,7 @@ export default function AnalysisWorkspace({ client = briefReadyClient }) {
             <button type="button" className="button" onClick={() => enter(true)} disabled={busy}>Try an example</button>
           </section> : <ReadinessPanel readiness={analysis?.readiness} requirements={analysis?.requirements}
             previousScore={previousScore} onBlocker={selectRequirement}
-            limited={analysis?.warnings.some((warning) => warning.startsWith('We verified only part') ||
-              warning.startsWith('Some conflicting details'))} />}
+            limited={isLimitedAssessment(analysis)} />}
           {analysis && tab === 'requirements' && <details className="evidence-disclosure" id="evidence-disclosure">
             <summary>Read the original words</summary>
             <EvidenceViewer sources={analysis.sources} selected={selected} sourceId={sourceId} onSource={setSourceId} />
