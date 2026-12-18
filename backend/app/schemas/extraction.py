@@ -44,3 +44,4 @@ class ExtractionResult(ContractModel):
     candidates: list[RequirementCandidate]
     _incomplete: bool = PrivateAttr(default=False)
     _coverage_limited: bool = PrivateAttr(default=False)
+    _uncovered: tuple[tuple[str, int, int, str], ...] = PrivateAttr(default=())
