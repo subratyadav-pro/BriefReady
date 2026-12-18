@@ -4,6 +4,7 @@ from dataclasses import dataclass, replace
 import logging
 import re
 from time import monotonic
+from unicodedata import normalize
 from uuid import uuid4
 
 from ..config.categories import Category, ProjectContext
@@ -24,17 +25,43 @@ COVERAGE_WARNING = "We verified only part of your request. Review the details be
 logger = logging.getLogger("uvicorn.error.briefready.analysis")
 LOCAL_ANALYSIS_WARNING = "This limited plan uses your original words and still needs review."
 AI_UNAVAILABLE_WARNING = "AI analysis is temporarily unavailable. You can start with this limited plan."
+AI_QUOTA_WARNING = "AI usage limit reached. This basic plan uses details we could verify without AI."
 APP_IDEA = re.compile(
-    r"(?:i |we )?(?:want to |would like to |need to )?(?:make|build|create|develop) (?:an?|the) (?:mobile )?(?:app|application)[.!]?",
-    re.I,
+    r"(?:(?:please )?(?:i |we )?(?:(?:want|wnat|wnt) to |wanna |would like to |need to )?"
+    r"(?:make|build|create|develop)(?: me| us)? |(?:i |we )?(?:need|want) )"
+    r"(?:(?:an?|the) )?(?P<kind>mobile app|app|aplication|application|website|web site|web app|"
+    r"software(?: project)?|s/w)",
 )
+
+
+def starter_kind(text: str) -> str | None:
+    """Recognize bare project intent without changing the evidence source."""
+    value = " ".join(normalize("NFKC", text).casefold().split()).rstrip(".!?। ")
+    if hindi := re.fullmatch(r"(?:मुझे|हमें) (?:एक )?(ऐप|एप|वेबसाइट|सॉफ्टवेयर) (?:बनाना|बनानी) है", value):
+        return {"ऐप": "app", "एप": "app", "वेबसाइट": "website", "सॉफ्टवेयर": "software project"}[hindi[1]]
+    if hinglish := re.fullmatch(r"(?:mujhe|humein|hamein) (?:ek )?(app|website|software) (?:banana|banani) hai", value):
+        return "software project" if hinglish[1] == "software" else hinglish[1]
+    match = APP_IDEA.fullmatch(value)
+    if not match:
+        return None
+    kind = match["kind"]
+    if kind in {"website", "web site", "web app"}:
+        return "web app" if kind == "web app" else "website"
+    return "software project" if kind.startswith("software") or kind == "s/w" else "app"
+
+
 APP_STARTER_QUESTIONS = {
-    "decision:project_objective": (Category.OBJECTIVE_SCOPE, "App purpose", "What should the app help people accomplish?"),
-    "decision:target_users": (Category.OBJECTIVE_SCOPE, "Target users", "Who will use the app?"),
-    "decision:platform": (Category.CONSTRAINTS_INTEGRATIONS, "Platform", "Should it run on the web, Android, iPhone, or another platform?"),
+    "decision:project_objective": (Category.OBJECTIVE_SCOPE, "Project purpose", "What should the {kind} help people accomplish?"),
+    "decision:target_users": (Category.OBJECTIVE_SCOPE, "Target users", "Who will use the {kind}?"),
+    "decision:platform": (Category.CONSTRAINTS_INTEGRATIONS, "Platform", "{platform_question}"),
     "decision:core_functionality": (Category.FUNCTIONAL_FEATURES, "Required features", "What should people be able to do in the first version?"),
     "decision:budget": (Category.BUDGET, "Budget", "What budget and currency should the team plan for?"),
     "decision:delivery_deadline": (Category.TIMELINE, "Delivery timeline", "When do you need the first version?"),
+}
+
+STARTER_PLATFORM_QUESTIONS = {
+    "website": "Which devices or browsers should your website support?",
+    "web app": "Which devices or browsers should your web app support?",
 }
 
 
@@ -88,7 +115,7 @@ async def build_analysis(
 ) -> Analysis:
     """Generate and validate the output snapshot from the current source history."""
     deadline = monotonic() + settings.llm_timeout_seconds
-    if settings.limited_analysis_enabled and APP_IDEA.fullmatch(history.sources[0].text.strip()):
+    if settings.limited_analysis_enabled and starter_kind(history.sources[0].text):
         return _limited_analysis(history, analysis_id=analysis_id, revision=revision)
     try:
         decisions = await build_decisions(history, settings=settings, provider=provider, context=context)
@@ -112,12 +139,20 @@ async def build_analysis(
     return analysis
 
 
+def quota_limited_analysis(history: ClarificationHistory) -> Analysis | None:
+    analysis = _limited_analysis(history, analysis_id=None, revision=1)
+    if not any(item.status == RequirementStatus.CONFIRMED and item.evidence for item in analysis.requirements):
+        return None
+    analysis.warnings.append(AI_QUOTA_WARNING)
+    return analysis
+
+
 def _limited_analysis(
     history: ClarificationHistory, *, analysis_id: str | None, revision: int, ai_unavailable: bool = False,
 ) -> Analysis:
     original = history.sources[0]
     idea = original.text.strip()
-    simple_idea = APP_IDEA.fullmatch(idea) is not None
+    simple_idea = starter_kind(idea) is not None
     context = infer_project_context(history.sources)
     if simple_idea:
         context = replace(context, budget_relevant=True, has_constraints_or_integrations=True)
@@ -126,7 +161,7 @@ def _limited_analysis(
         candidate = RequirementCandidate(
             category=Category.DELIVERABLES, statement=idea, basis=CandidateBasis.EXPLICIT,
             evidence=[CandidateQuote(source_id=original.source_id, quote=idea)],
-            ambiguity="The type and scope of the app still need to be defined.", potential_conflict=None,
+            ambiguity="The scope of the project still needs to be defined.", potential_conflict=None,
         )
         grounded = classify_candidate(candidate, history.sources, requirement_id="decision:deliverables")
         gaps = tuple(classify_missing_decision(
@@ -153,10 +188,14 @@ def assemble_analysis(
 ) -> Analysis:
     requirements = decisions.requirements
     questions = generate_clarification_questions(requirements, history.answers, history.sources)
-    if local_analysis and APP_IDEA.fullmatch(history.sources[0].text.strip()):
+    if local_analysis and (kind := starter_kind(history.sources[0].text)):
         active = {item.id: item for item in requirements if item.status != RequirementStatus.CONFIRMED}
         questions = tuple(Question(
-            id=f"question:{key}", requirement_id=key, text=prompt,
+            id=f"question:{key}", requirement_id=key, text=prompt.format(
+                kind=kind, platform_question=STARTER_PLATFORM_QUESTIONS.get(
+                    kind, "Should it run on the web, Android, iPhone, or another platform?",
+                ),
+            ),
             priority=Priority.CRITICAL if active[key].critical else Priority.NORMAL,
         ) for key, (_, _, prompt) in APP_STARTER_QUESTIONS.items() if key in active)
     readiness = calculate_readiness(decisions)
