@@ -71,10 +71,11 @@ def test_failed_provider_attempt_also_consumes_the_operation_budget():
     async def run():
         settings = Settings(_env_file=None, llm_max_attempts=1)
         provider = BudgetedProvider(settings, RequestLimits(), FailingProvider())
+        request = {"instructions": "Extract", "source_data": "{}", "schema": {}, "timeout_seconds": 1.0}
         with pytest.raises(InvalidProviderOutput):
-            await provider.complete()
+            await provider.complete(**request)
         with pytest.raises(RequestThrottled, match="analysis request limit"):
-            await provider.complete()
+            await provider.complete(**request)
 
     asyncio.run(run())
     assert len(calls) == 1

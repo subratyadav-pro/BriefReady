@@ -129,7 +129,7 @@ export default function AnalysisWorkspace({ client = briefReadyClient }) {
       await work();
       return true;
     } catch (error) {
-      if (error.code === 'ai_quota_exhausted') setQuotaNotice({ availableAfter: error.availableAfter });
+      if (error.quotaSource) setQuotaNotice({ source: error.quotaSource, availableAfter: error.availableAfter });
       setErrors((old) => ({ ...old, [kind]: error.message }));
       return false;
     } finally {
@@ -155,8 +155,11 @@ export default function AnalysisWorkspace({ client = briefReadyClient }) {
     return run('analyze', async () => {
       const next = await client.analyze(text);
       setHealth('online');
-      if (next.warnings.some((warning) => warning.startsWith('AI usage limit reached.'))) {
-        setQuotaNotice({ basicPlan: next });
+      const quotaWarning = next.warnings.find((warning) => warning.startsWith('AI usage limit reached.'));
+      if (quotaWarning) {
+        const source = quotaWarning.startsWith('AI usage limit reached. BriefReady') ? 'application'
+          : quotaWarning.startsWith('AI usage limit reached. Gemini') ? 'gemini' : 'unknown';
+        setQuotaNotice({ source, basicPlan: next });
         return;
       }
       openAssessment(next);
@@ -218,7 +221,7 @@ export default function AnalysisWorkspace({ client = briefReadyClient }) {
   }
 
   return <>
-    {quotaNotice && <QuotaDialog availableAfter={quotaNotice.availableAfter}
+    {quotaNotice && <QuotaDialog source={quotaNotice.source} availableAfter={quotaNotice.availableAfter}
       onBasic={quotaNotice.basicPlan ? () => {
         openAssessment(quotaNotice.basicPlan);
         setQuotaNotice(null);

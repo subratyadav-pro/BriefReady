@@ -47,10 +47,11 @@ Start by signing in to the [Upstash console](https://console.upstash.com/) and c
 | `UPSTASH_REDIS_REST_URL` | The HTTPS REST origin issued by Upstash. |
 | `UPSTASH_REDIS_REST_TOKEN` | The secret write token from the Free Redis database. |
 | `LLM_TIMEOUT_SECONDS` | `30` |
-| `LLM_MAX_ATTEMPTS` | `1` for the controlled demonstration |
-| `RATE_LIMIT_CLIENT_PER_MINUTE` | `8` to start |
-| `RATE_LIMIT_PROVIDER_PER_MINUTE` | `3` or lower if Google or shared use requires it |
-| `RATE_LIMIT_PROVIDER_PER_DAY` | `12` or lower if Google or shared use requires it |
+| `LLM_MAX_ATTEMPTS` | `2` maximum per operation |
+| `RATE_LIMIT_CLIENT_PER_MINUTE` | `5` per connection |
+| `RATE_LIMIT_PROVIDER_PER_MINUTE` | `10` shared attempts in 60 seconds |
+| `RATE_LIMIT_PROVIDER_PER_DAY` | `300` shared attempts in 24 hours |
+| `RATE_LIMIT_PROVIDER_INPUT_TOKENS_PER_MINUTE` | `200000` estimated input tokens in a shared 60-second window |
 
 For a new signing key, run `Set-Clipboard -Value (python -c "import secrets; print(secrets.token_urlsafe(48))")` in a private PowerShell session, paste directly into Render's secret field, then clear the clipboard. Keep a private backup if your team needs recovery. Changing the key invalidates existing snapshots. Keep both keys out of source files, logs and frontend settings. [Render environment variables](https://render.com/docs/configure-environment-variables) · [Python version configuration](https://render.com/docs/python-version)
 
@@ -100,7 +101,21 @@ In the browser Network panel, record the status, response error code and `X-Requ
 
 Fetch `/api/health` and post an empty JSON object to the two API endpoints to verify startup and anonymous input validation without calling the provider. An HTTP 422 confirms validation ran. These probes alone cannot verify Gemini credentials or successful Redis reservations.
 
-For the analysis reliability patch, set `LLM_MAX_ATTEMPTS=2`, `LLM_RETRY_TRANSIENT=true`, and `LIMITED_ANALYSIS_ENABLED=true` on the existing Render service. Apply these settings with the patch commit when deploying manually. Keep the configured Gemini model, quota, Redis database, and signing key. Check the Render settings panel for variable names and non-secret values. A short provider retry waits for an eligible `Retry-After` hint and reserves another provider slot before dispatch. The limited plan can handle a bare app idea without a provider call, or recover supported details after a provider outage or timeout. Redis admission remains mandatory.
+For the quota update, apply the environment values in the table to the existing Render service with the patch commit. Keep `LLM_PROVIDER=gemini`, `LLM_MODEL=gemini-3.5-flash-lite`, `LLM_RETRY_TRANSIENT=true`, and `LIMITED_ANALYSIS_ENABLED=true` for the current production model and fallback behavior. Keep the existing key, Redis database, and signing key. Verify the Render key’s owning project in Google AI Studio and check that project’s current model limits before raising the application allowance. Google applies quota per project, and its daily reset is at midnight Pacific time. BriefReady counts its own traffic on a rolling 24-hour window. [Gemini rate limits](https://ai.google.dev/gemini-api/docs/rate-limits)
+
+Redis reserves the minute request, daily request, and estimated input budgets in one operation before each provider attempt, including repairs and retries. It counts attempted dispatches even when Gemini returns an error. The estimate uses UTF-8 bytes for the instructions, sources and history, and schema, plus a framing allowance. This protects a local budget without another provider call. Google’s tokenizer and other traffic on the same project can still make actual usage differ. The short `provider:input-minute` window starts with the new code. Existing request counters keep their keys and expire normally.
+
+To investigate a 429, match the response code and request ID with sanitized Render diagnostics:
+
+| Code | Origin |
+| --- | --- |
+| `client_rate_limited` | BriefReady’s per-connection admission |
+| `app_ai_rate_limited` | BriefReady’s shared minute budget or operation attempt cap |
+| `app_ai_quota_exhausted` | BriefReady’s rolling daily attempt budget |
+| `provider_rate_limited` | Gemini or the configured provider returned a temporary limit |
+| `provider_quota_exhausted` | Gemini reported quota exhaustion |
+
+In the Upstash console, inspect the `briefready:{v1-quota}:provider:minute`, `provider:day`, and `provider:input-minute` keys (all use the same prefix). Use read-only `TIME`, `ZCOUNT <key> <current time in ms minus the window, exclusive> +inf`, and `PTTL <key>` to check current admissions and key lifetime. The weighted input key records each reservation as `<id>:<estimated tokens>`. Count only entries in the relevant window, since older entries are pruned on the next admission. In the application, the retry hint reflects when enough admissions expire. A supported basic plan remains available after either daily quota is exhausted. Redis failure still blocks live calls.
 
 With an existing valid signed assessment, an exact delivery-date answer can verify local refinement without spending provider quota. Confirm that the analysis ID stays the same, the revision increases, the exact answer is recorded as a separate source and the resolved question disappears. The normal Redis client admission check still applies.
 
