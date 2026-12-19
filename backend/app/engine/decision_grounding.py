@@ -9,7 +9,7 @@ from ..schemas.analysis import Evidence, Source
 from ..schemas.extraction import AmbiguityScope, CandidateQuote, RequirementCandidate
 from .ambiguity_detector import NEGATION, TENTATIVE, VAGUE, budget_values, deadline_values, integration_choice, numeric_dimension
 from .evidence_validator import decision_passages, enclosing_clause, validate_evidence
-from .source_assertions import independently_stated_capability
+from .source_assertions import audited_commitment, corroborated_decision, independently_stated_capability
 
 # Examine what the warning is about, regardless of the reported scope.
 IMPLEMENTATION_DETAIL = re.compile(
@@ -114,13 +114,36 @@ def atomic_candidates(
     if exact_combined:
         span = exact_combined[0]
         source = sources[span.source_id]
-        quotes = [CandidateQuote(source_id=span.source_id, quote=source.text[left:right].strip())
-                  for left, right in decision_passages(source.text) if span.start <= left < right <= span.end]
+        quotes = []
+        for left, right in decision_passages(source.text):
+            if span.start <= left < right <= span.end:
+                wording = source.text[left:right]
+                left += len(wording) - len(wording.lstrip())
+                right -= len(wording) - len(wording.rstrip())
+                quote = CandidateQuote(source_id=span.source_id, quote=wording.strip())
+                quote._span = (left, right)
+                quotes.append(quote)
     else:
         quotes = [quote for quote in candidate.evidence if quote.quote in statement]
         if len(quotes) < 2 or " ".join(" ".join(q.quote.split()) for q in quotes) != " ".join(statement.split()):
             return [candidate]
-    if len(quotes) < 2 or any(not functional_decision(quote.quote) for quote in quotes):
+    if len(quotes) < 2:
+        return [candidate]
+    if exact_combined and not (candidate.ambiguity or candidate.ambiguity_scope):
+        categories = []
+        for quote in quotes:
+            if commitment := audited_commitment(quote.quote):
+                categories.append(commitment.category)
+            elif routed := corroborated_decision(quote.quote, [quote.quote]):
+                categories.append(routed[0])
+            elif functional_decision(quote.quote):
+                categories.append(Category.FUNCTIONAL_FEATURES)
+            else:
+                break
+        if len(categories) == len(quotes) and len(set(categories)) > 1:
+            return [candidate.model_copy(update={"category": category, "statement": quote.quote, "evidence": [quote]})
+                    for quote, category in zip(quotes, categories, strict=True)]
+    if any(not functional_decision(quote.quote) for quote in quotes):
         return [candidate]
 
     # Keep warnings on every part unless the source isolates the uncertainty to

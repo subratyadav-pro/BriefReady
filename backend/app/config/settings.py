@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     llm_model: str | None = None
     llm_api_key: SecretStr | None = None
     gemini_api_key: SecretStr | None = None
+    gemini_backup_api_key: SecretStr | None = None
+    gemini_backup_same_project: bool = False
     llm_timeout_seconds: float = Field(default=30.0, gt=0, le=45)
 
     llm_max_attempts: int = Field(default=2, ge=1, le=2)

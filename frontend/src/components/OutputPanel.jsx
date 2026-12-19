@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { clientBrief } from '../types/clientCopy.js';
 import { copyText, downloadText, inlineMarkdown, markdownBlocks } from '../types/output.js';
 import DeliverablesChecklist from './DeliverablesChecklist.jsx';
@@ -11,8 +12,14 @@ function Inline({ text }) {
   });
 }
 
-function MarkdownPreview({ text }) {
-  return <div className="markdown-preview">{markdownBlocks(text).map((block, index) => {
+function MarkdownPreview({ text, printing = false }) {
+  return <div className={printing ? 'brief-printed-document' : 'markdown-preview'}>{markdownBlocks(text).map((block, index) => {
+    if (block.kind === 'table') return <div className="brief-table-container" key={index}>
+      <table className="brief-table">
+        <thead><tr>{block.headings.map((heading, column) => <th scope="col" key={column}><Inline text={heading} /></th>)}</tr></thead>
+        <tbody>{block.rows.map((row, offset) => <tr key={offset}>{row.map((cell, column) => <td key={column}><Inline text={cell} /></td>)}</tr>)}</tbody>
+      </table>
+    </div>;
     if (block.kind === 'list') return <ul key={index}>{block.items.map((item, offset) => <li key={offset}><Inline text={item} /></li>)}</ul>;
     if (block.kind === 'heading') {
       const Heading = `h${Math.min(block.level + 2, 6)}`;
@@ -39,6 +46,7 @@ export default function OutputPanel({ analysis, draft, onDraft, onResetDraft, on
           try { downloadText(text, 'briefready-project-brief.md'); setNotice('Summary download started.'); }
           catch { setNotice('Couldn’t start the download. You can still copy the summary.'); }
         }}>Download summary</button>
+        <button className="button button-small" type="button" onClick={() => window.print()}>Print or save PDF</button>
       </div>
     </div>
     <p className="inline-feedback" role="status">{notice}</p>
@@ -51,6 +59,7 @@ export default function OutputPanel({ analysis, draft, onDraft, onResetDraft, on
     </div>
     {draft && <p className="quiet-note">Your edited summary is based on version {draft.revision}. Edits here are only for sharing.{draft.revision !== analysis.revision && ` A newer version is available: ${analysis.revision}.`}</p>}
     {editing ? <textarea className="markdown-editor" rows={16} aria-label="Edit your project summary" value={text} onChange={(event) => onDraft(event.target.value)} /> : <MarkdownPreview text={text} />}
+    {createPortal(<div className="brief-print-only"><MarkdownPreview text={text} printing /></div>, document.body)}
     <DeliverablesChecklist analysis={analysis} draft={checklistDraft} setDraft={setChecklistDraft} onRequirement={onRequirement} />
   </section>;
 }

@@ -164,6 +164,21 @@ select { padding: 7px 29px 7px 10px; min-height: 36px; max-width: 100%; font-siz
 .markdown-preview h4, .markdown-preview h5, .markdown-preview h6 { margin-top: 12px; font-weight: 700; }
 .markdown-preview ul { list-style: disc; margin: 5px 0 5px 20px; }
 .markdown-preview code { background: #eaf1ec; color: #28533f; padding: 1px 4px; border-radius: 4px; font-size: .76rem; }
+.markdown-preview, .brief-printed-document { padding: clamp(16px, 3vw, 36px); }
+.markdown-preview > h3, .brief-printed-document > h3 { font-size: clamp(1.35rem, 2.7vw, 2rem); color: #174f3c; }
+.markdown-preview > h4, .brief-printed-document > h4 { border-bottom: 1px solid #d7e8df; padding-bottom: .25em; margin-top: 1.5em; }
+.brief-table-container { overflow-x: auto; }
+.brief-table { border-collapse: collapse; width: 100%; font-size: .88em; margin-block: .75em; }
+.brief-table th, .brief-table td { border: 1px solid #d7e8df; text-align: left; vertical-align: top; padding: .55em; overflow-wrap: anywhere; }
+.brief-table th { background: #eaf1ec; }
+.brief-print-only { display: none; }
+@media print {
+  body:has(> .brief-print-only) > :not(.brief-print-only) { display: none !important; }
+  .brief-print-only { display: block; }
+  .brief-printed-document { padding: 0; color: #20322a; font-size: 10.5pt; line-height: 1.5; overflow-wrap: anywhere; }
+  .brief-printed-document h3, .brief-printed-document h4, .brief-printed-document h5 { break-after: avoid; }
+  .brief-table tr { break-inside: avoid; }
+}
 .markdown-editor { font-family: ui-monospace, Consolas, monospace; font-size: .83rem; }
 .checklist li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; justify-content: space-between; }
 .checklist-text { min-width: 0; overflow-wrap: anywhere; }

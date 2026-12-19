@@ -23,11 +23,14 @@ CUSTOMER = re.compile(
     r"(?:be able to\s+)?pay\s+(?P<channel>online|by (?:card|credit card|debit card))", re.I,
 )
 PROHIBITION = re.compile(rf"(?P<negative>no)\s+{CHANNEL}(?:\s+(?:(?:is|are)\s+)?allowed)?", re.I)
+SCOPE_PROHIBITION = re.compile(
+    rf"{CHANNEL}\s+(?:is|are) (?P<negative>excluded) from (?:the )?(?:current |project )?scope", re.I,
+)
 
 
 def _position(clause: str) -> tuple[str, bool] | None:
     text = " ".join(clause.split()).rstrip(".!")
-    for pattern in (ACTIVE, PASSIVE, REQUIRED, CUSTOMER, PROHIBITION):
+    for pattern in (ACTIVE, PASSIVE, REQUIRED, CUSTOMER, PROHIBITION, SCOPE_PROHIBITION):
         if match := pattern.fullmatch(text):
             channel = (match["channel"] or "").casefold().removeprefix("by ")
             return channel, bool(match["negative"])

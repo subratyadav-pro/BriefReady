@@ -130,6 +130,10 @@ class BudgetedProvider:
         self._attempts = 0
         self._persistent = persistent
 
+    def recover_credential(self) -> bool:
+        recover = getattr(self._provider, "recover_credential", None)
+        return bool(recover and recover())
+
     async def complete(self, *, instructions: str, source_data: str, schema: dict, timeout_seconds: float) -> str:
         if self._attempts >= self._settings.llm_max_attempts:
             raise RequestThrottled("app_ai_rate_limited", "This check reached its analysis request limit.", 1)
