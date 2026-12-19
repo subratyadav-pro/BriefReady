@@ -71,6 +71,99 @@ def test_model_grouping_does_not_turn_different_verified_obligations_into_a_conf
     assert {tuple(e.quote for e in row.evidence) for row in schedule} == {(handoff,), (delivery,)}
 
 
+@pytest.mark.parametrize("other,expected", [
+    ("", "confirmed"),
+    ("Testing must be completed by 28 January 2027.", "unclear"),
+    ("Final delivery deadline: 24 January 2027.", "confirmed"),
+])
+def test_milestone_series_uses_its_explicit_obligations(other, expected):
+    quote = "Development must be completed by 20 January 2027, testing by 27 January 2027, and final deployment by 31 January 2027."
+    source = prepare_original(f"{quote}\n{other}".strip())
+    raw = json.dumps({"candidates": [
+        {"category": "timeline", "basis": "explicit", "statement": quote,
+         "ambiguity": None, "potential_conflict": "Multiple dates differ.",
+         "evidence": [{"source_id": source.source_id, "quote": quote}]},
+    ]})
+    parsed = parse_candidates(raw, {source.source_id: source.text}, sources=[source])
+    assert not parsed._incomplete
+    result = analyse_missing_decisions(parsed.candidates, [source])
+    milestone, = [row for row in result.requirements if row.requirement == quote]
+    assert milestone.status == expected
+    assert milestone.evidence[0].quote == source.text[milestone.evidence[0].start:milestone.evidence[0].end]
+    if not other:
+        assert milestone.id == "decision:delivery_deadline"
+
+
+def test_labelled_technologies_and_acceptance_facts_recover_cross_category_summary():
+    authored = [
+        ("Frontend: Vue.", "design_ux"),
+        ("Use Django for the backend.", "design_ux"),
+        ("CSS framework: Bulma.", "design_ux"),
+        ("Authentication: JWT.", "design_ux"),
+        ("The export must contain 50 audit records.", "acceptance_criteria"),
+        ("A signed-in user must be able to download a report.", "acceptance_criteria"),
+    ]
+    text = "\n".join([*(quote for quote, _ in authored[:4]), "## Acceptance criteria",
+                       *(f"- {quote}" for quote, _ in authored[4:])])
+    source = prepare_original(text)
+    candidates = [
+        RequirementCandidate(category=category, basis="explicit", statement=quote, ambiguity=None, potential_conflict=None,
+                             evidence=[CandidateQuote(source_id=source.source_id, quote=quote)])
+        for quote, category in authored
+    ]
+    candidates.append(RequirementCandidate(
+        category="acceptance_criteria", basis="explicit", statement="Acceptance criteria",
+        ambiguity=None, potential_conflict=None,
+        evidence=[CandidateQuote(source_id=source.source_id, quote=authored[4][0])],
+    ))
+    result = analyse_missing_decisions(candidates, [source])
+    for quote, _ in authored[:4]:
+        tech, = [row for row in result.requirements if row.requirement == quote]
+        assert tech.status == "confirmed" and tech.category == Category.CONSTRAINTS_INTEGRATIONS
+    acceptance = next(row for row in result.requirements if row.id == "decision:acceptance_criteria")
+    assert acceptance.status == "confirmed"
+    assert {span.quote for span in acceptance.evidence} == {quote for quote, _ in authored[4:]}
+    assert not result.unsupported_candidates
+    assert not any(q.requirement_id == acceptance.id for q in generate_clarification_questions(result.requirements))
+
+
+@pytest.mark.parametrize("resolved,score", [(False, 78), (True, 100)])
+def test_library_style_website_keeps_only_real_gaps_until_explicit_source_answers(resolved, score):
+    authored = [
+        ("The project objective is to track equipment loans.", "objective_scope"),
+        ("The first release is limited to managing equipment loans.", "objective_scope"),
+        ("Build an equipment loan website.", "deliverables"),
+        ("Members must search equipment records.", "functional_features"),
+        ("Show loan due dates to members.", "timeline"),
+        ("The overdue fine is ₹5 per day.", "budget"),
+        ("The website must have a responsive layout.", "design_ux"),
+        ("Technology stack: React, Tailwind CSS, FastAPI, PostgreSQL, and JWT.", "design_ux"),
+        ("Development must be completed by 20 January 2027, testing by 27 January 2027, and final deployment by 31 January 2027.", "timeline"),
+        ("Development budget: INR 15000.", "budget"),
+        ("The operations lead handles final approval.", "responsibilities_content"),
+        ("Acceptance criteria: process 20 test returns without errors.", "acceptance_criteria"),
+    ]
+    if resolved:
+        authored.extend([
+            ("Include Home, Catalogue and Loans pages.", "deliverables"),
+            ("The client will provide all website text and photos.", "responsibilities_content"),
+        ])
+    source = prepare_original("\n".join(quote for quote, _ in authored))
+    raw = json.dumps({"candidates": [
+        {"statement": quote, "category": category, "basis": "explicit", "ambiguity": None,
+         "potential_conflict": None, "evidence": [{"source_id": source.source_id, "quote": quote}]}
+        for quote, category in authored
+    ]})
+    parsed = parse_candidates(raw, {source.source_id: source.text}, sources=[source])
+    result = analyse_missing_decisions(parsed.candidates, [source])
+    pending = set() if resolved else {"decision:required_pages", "decision:content_owner"}
+    assert {row.id for row in result.requirements if row.status != "confirmed"} == pending
+    assert all(row.status == "missing" and not row.evidence for row in result.requirements if row.id in pending)
+    assert {q.requirement_id for q in generate_clarification_questions(result.requirements)} == pending
+    assert calculate_readiness(result).score == score
+    assert all(source.text[span.start:span.end] == span.quote for row in result.requirements for span in row.evidence)
+
+
 def test_integration_identity_is_stable_when_an_unrelated_role_is_added():
     original = "Storage provider: Wasabi."
     def analyze(quotes):
