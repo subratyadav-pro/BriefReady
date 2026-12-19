@@ -39,14 +39,15 @@ React, Vite, and Tailwind CSS build the browser interface on Vercel. A stateless
 
 | Verification | Measured result |
 | --- | --- |
-| Private regression run on 18 December | **535 passed, 0 failed, 0 skipped**, including 448 backend tests and 22 frontend tests. Mocked API and Chromium coverage exercised intake, extraction, all three classifications, evidence, conflicts, refinement, revision history, generated outputs, editing, clipboard, downloads, and error recovery. Connected and offline production builds passed bundle scans. |
+| Final private regression run | **540 passed, 0 failed, 0 skipped**, including 453 backend tests and 22 frontend tests. Mocked API and Chromium coverage exercised intake, extraction, all three classifications, evidence, conflicts, refinement, revision history, generated outputs, editing, clipboard, downloads, and error recovery. Connected and offline production builds passed bundle scans. |
 | Frozen mocked quality benchmark | 30/30 cases, including 15 held-out cases. 250/250 expected decisions, 270/270 exact evidence spans, and zero false confirmations or false uncertainty on this fixture set. The provider was supplied known candidates, so these figures measure the downstream pipeline. |
 | Hosted deterministic acceptance | Five starters returned HTTP 200 with six questions each. A budget and platform batch returned HTTP 200 in 0.99 seconds, updated the signed snapshot, and preserved source history. A tampered snapshot returned HTTP 400. The public client limiter returned HTTP 429 with a retry hint. |
 | Hosted bookshop walkthrough | Chromium verified public entry, the original quote highlight, Version 2, increased readiness, summary copying and Markdown download. Desktop, tablet, and mobile layout checks passed with zero console errors and zero analysis/refinement calls. |
-| Latest hosted detailed request | The initial request was blocked locally by the public client limit before reaching Gemini. The approved resubmission returned HTTP 200 in 1.406 seconds with an AI usage-limit warning and a basic plan. It confirmed 6/10 expected decisions, returned 13/13 exact spans, and correctly withheld overall readiness in the UI policy. The browser’s quota dialog and draft preservation were checked with an intercepted response. |
-| Hosting and release | The hosted application code was verified at `06135e7a1be5020bc0479eec311bc01d600fc6f0`. Vercel served the updated bundle. Render returned HTTP 200 on health and CORS allowed the production frontend. V1.0.1 remains the published release pending successful full-patch live acceptance. |
+| Hosted live acceptance after quota correction | The synthetic telescope reservations assessment returned HTTP 200 in **3.625 seconds** with completed status. It confirmed **9/9 expected decisions**, returned **9/9 exact evidence spans**, and asked zero questions. All **8/8 applicable categories** were resolved, yielding **100% readiness**. An edit-only revision verified the signed snapshot. |
+| Hosted quota recovery | The earlier quota-limited assessment returned a basic plan and **13/13 exact evidence spans**. Chromium verified the quota dialog and draft preservation with an intercepted response. |
+| Hosting and release | V1.0.2 tags the accepted Vercel and Render application commit `f2c563d19a92ca6d5b25f4735c3efa2a4699a213`. Render health returned HTTP 200, and CORS allowed the production frontend. [GitHub release](https://github.com/subratyadav-pro/BriefReady/releases/tag/v1.0.2) |
 
-No directly observed human usability study was included in this verification. The Chromium judge walkthrough simulates use. One hosted quota-limited result does not establish live model accuracy.
+No directly observed human usability study was included. The Chromium walkthrough simulates use. The live acceptance result describes one labeled synthetic case.
 
 ## Security, privacy, and accessibility
 
@@ -64,14 +65,14 @@ The judge evidence package includes `round3-stage-1.png`, `round3-stage-2-eviden
 
 ## Known limitations and future scope
 
-Gemini availability and the shared free-tier quota can prevent a full custom analysis. The app can offer a basic plan with verifiable details and keep the draft, but it can miss explicit decisions in a detailed specification. The original canteen input and response were unavailable for diagnosis. Future work should prioritize confirming missed decisions against more independently labeled projects, then gathering feedback from clients and developers. A successful full-patch hosted run is the release gate for V1.0.2.
+Gemini availability and the shared free-tier quota can prevent a full custom analysis. The app can offer a basic plan with verifiable details and keep the draft, but it can miss explicit decisions in a detailed specification. The original canteen input and response were unavailable for diagnosis. Future work should prioritize confirming missed decisions against more independently labeled projects, then gathering feedback from clients and developers.
 
 ## Submission readiness
 
 - **Ready for judging:** public workspace, source access, scripted judge walkthrough, screenshots, requirements audit, architecture, privacy and security explanation, and separated offline and hosted measurements.
 - **Team confirmation required:** the exact Round 2 submitted revision, actual contributions, participant details, and any reused material. Use the verified repository milestones until the submitted revision is available.
 - **Team submission required:** upload the report and evidence through the organizer’s required channel before the stated deadline. Include any required individual forms.
-- **Release gate open:** the latest detailed hosted result was a basic plan under the AI usage limit. The reliable judging route is the labeled bookshop example and the provider-free starter. V1.0.2 remains pending.
+- **Release verified:** a complete hosted assessment passed on the corrected quota configuration. The labeled bookshop example and provider-free starter remain available for judging.
 
 ## Team contribution template
 
