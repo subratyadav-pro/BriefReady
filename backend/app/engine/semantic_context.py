@@ -44,16 +44,22 @@ DOMAIN_CHARGE = re.compile(
 DOMAIN_SCHEDULE = re.compile(
     r"\b(?:book|books?|borrowing|loan|loans?|checkout|return|rental|booking|invoice|"
     r"subscription|payment|parcel|appointment)\s+(?:return\s+)?(?:due|return|expiry|expiration)\s+dates?\b|"
+    r"\b(?:borrowing|loan|book|checkout) (?:history|availability|limits?|records?)\b[^.!?;]{0,65}\bdue dates?\b|"
     r"\b(?:books?|loans?|returns?|invoices?|payments?|subscriptions?)\b[^.!?;]{0,40}"
     r"\b(?:are|is|be)\s+due\b", re.I,
 )
+
+
+PROJECT_PURPOSE = re.compile(r"^(?:build|develop|create|design)\s+(?:a|an|the)\b", re.I)
 
 
 def application_data_passage(text: str) -> bool:
     """Require a data operation and affected data, or an explicit schema declaration."""
     text = text.strip().lstrip("-*• ")
     text = CONDITIONAL_PREFIX.sub("", text, count=1)
-    if not PROJECT_CONTEXT.search(text) and (DOMAIN_CHARGE.search(text) or DOMAIN_SCHEDULE.search(text)):
+    if not (PROJECT_CONTEXT.search(text) or PROJECT_PURPOSE.match(text)) and (
+        DOMAIN_CHARGE.search(text) or DOMAIN_SCHEDULE.search(text)
+    ):
         return True
     if BARE_DATA_LABEL.match(text) or APPLICATION_DESCRIPTION.match(text) or FIELD_TYPE.search(text):
         return True
