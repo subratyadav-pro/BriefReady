@@ -161,6 +161,7 @@ test('local quota errors and duplicate submissions provide distinct retry guidan
   await assert.rejects(clientFor('provider_quota_exhausted', 120).analyze('Example'), error =>
     error.quotaSource === 'gemini' && /Gemini reported/.test(error.message) && error.availableAfter > Date.now());
   await assert.rejects(clientFor('app_ai_rate_limited', 12).analyze('Example'), /BriefReady.*12 seconds/);
+  await assert.rejects(clientFor('app_ai_input_rate_limited', 12).analyze('Example'), /limit for text sent to AI.*12 seconds/);
   await assert.rejects(clientFor('provider_rate_limited', 12).analyze('Example'), /Gemini.*12 seconds/);
   await assert.rejects(clientFor('client_rate_limited', 8).analyze('Example'), /8 seconds/);
   await assert.rejects(clientFor('ai_rate_limited', 60).analyze('Example'), /1 minute/);

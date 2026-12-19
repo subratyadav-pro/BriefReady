@@ -111,6 +111,7 @@ To investigate a 429, match the response code and request ID with sanitized Rend
 | --- | --- |
 | `client_rate_limited` | BriefReady’s per-connection admission |
 | `app_ai_rate_limited` | BriefReady’s shared minute budget or operation attempt cap |
+| `app_ai_input_rate_limited` | BriefReady’s estimated text input budget for the rolling minute |
 | `app_ai_quota_exhausted` | BriefReady’s rolling daily attempt budget |
 | `provider_rate_limited` | Gemini or the configured provider returned a temporary limit |
 | `provider_quota_exhausted` | Gemini reported quota exhaustion |

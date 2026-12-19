@@ -162,7 +162,7 @@ def test_input_budget_window_releases_only_after_enough_weight_expires(controls)
     limits.provider_attempt(settings, 600)
     with pytest.raises(RequestThrottled) as blocked:
         limits.provider_attempt(settings, 500)
-    assert blocked.value.code == "app_ai_rate_limited"
+    assert blocked.value.code == "app_ai_input_rate_limited"
     assert blocked.value.retry_after == 60
     clock[0] += 60
     limits.provider_attempt(settings, 500)

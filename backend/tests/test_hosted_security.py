@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from app.api import routes
-from app.api.persistent_quota import PersistentQuota, RESERVE
+from app.api.persistent_quota import INPUT_BUDGET_OFFSET, PersistentQuota, RESERVE
 from app.api.request_limits import RequestLimits
 from app.config.settings import Settings
 from app.main import app
@@ -48,6 +48,8 @@ class SharedRestStore:
             delay = max(denied, default=0)
             if 86_400 in denied:
                 delay = -delay
+            elif input_cost and self.counts[keys[-1]] + input_cost > limits[-1]:
+                delay += INPUT_BUDGET_OFFSET
             if not delay:
                 for key, weight in zip(keys, weights, strict=True):
                     self.counts[key] += weight
@@ -159,16 +161,32 @@ def test_weighted_input_budget_is_shared_and_rejection_does_not_spend_request_sl
         first = PersistentQuota(settings, transport=httpx.MockTransport(store.respond))
         second = PersistentQuota(settings, transport=httpx.MockTransport(store.respond))
         results = await asyncio.gather(first.provider_wait(600), second.provider_wait(600))
-        assert sorted(results) == [0, 60]
+        assert sorted(results) == [0, INPUT_BUDGET_OFFSET + 60]
         assert store.counts == {
             "briefready:{v1-quota}:provider:minute": 1,
             "briefready:{v1-quota}:provider:day": 1,
             "briefready:{v1-quota}:provider:input-minute": 600,
         }
         assert await second.provider_wait(400) == 0
-        assert await first.provider_wait(1) == 60
+        assert await first.provider_wait(1) == INPUT_BUDGET_OFFSET + 60
 
     asyncio.run(run())
+
+
+def test_shared_input_budget_has_its_own_retry_code(hosted):
+    settings, store, calls = hosted
+    store.counts["briefready:{v1-quota}:provider:input-minute"] = settings.rate_limit_provider_input_tokens_per_minute
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://backend.example.org") as client:
+            response = await client.post("/api/analyze", json={"request_text": "Build a portfolio website."})
+            assert response.status_code == 429
+            assert response.json()["error"]["code"] == "app_ai_input_rate_limited"
+            assert response.headers["Retry-After"] == "60"
+            assert response.headers["X-Request-ID"]
+
+    asyncio.run(run())
+    assert not calls
 
 
 def test_single_request_above_input_allowance_never_reaches_provider(hosted):
