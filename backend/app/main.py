@@ -22,3 +22,14 @@ app.add_middleware(
     expose_headers=["Retry-After", "X-Request-ID", "X-Analysis-Quality"],
 )
 app.include_router(router, prefix="/api")
+
+
+@app.get("/")
+def service_info() -> dict[str, str]:
+    return {
+        "service": "BriefReady API",
+        "version": "1.0.4",
+        "status": "online",
+        "website": "https://briefready-flax-phi.vercel.app/",
+        "health": "/api/health",
+    }
