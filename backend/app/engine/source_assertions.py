@@ -32,7 +32,10 @@ DECISION_SUMMARY = re.compile(
 )
 REFERENCE = re.compile(r"^(?:background|example|illustration|for comparison|reference only)\s*:", re.I)
 DATE_LABEL = re.compile(r"^(?:[\w -]{0,65}\b)?deadline\s*:\s*(?P<date>.+?)[.!]?$", re.I)
-BUDGET_LABEL = re.compile(r"^(?:(?:the )?(?:fixed |overall |total )?(?:project |development )?budget)\s*:\s*", re.I)
+BUDGET_LABEL = re.compile(
+    r"^(?:the )?(?:(?:(?:fixed|overall|total|approved|project|development)\s+)*budget\s*:\s*|"
+    r"(?:(?:fixed|overall|total|approved|project|development)\s+)+budget\s+is\s+)", re.I,
+)
 INSTALLMENT_ASSERTION = re.compile(rf"^{MONEY.pattern}\s+(?:after|before|upon|on)\s+(?:the )?"
                                    r"(?:handover|sign[ -]?off|acceptance|kickoff|delivery)[.!]?$", re.I)
 OWNER_LABEL = re.compile(r"^project owner\s*:\s*(?P<owner>[^.!?;:]{2,65})[.!]?$", re.I)
@@ -84,6 +87,8 @@ def audited_commitment(passage: str) -> SourceCommitment | None:
         return SourceCommitment(Category.CONSTRAINTS_INTEGRATIONS, "constraints_or_integrations", tech[2] or qualified)
     if named_technology_stack(text):
         return SourceCommitment(Category.CONSTRAINTS_INTEGRATIONS, "constraints_or_integrations")
+    if re.fullmatch(r"no (?:external|third-party) (?:API )?integrations? (?:are|is) required[.!]?", text, re.I):
+        return SourceCommitment(Category.CONSTRAINTS_INTEGRATIONS, "constraints_or_integrations")
     if DATABASE_LABEL.fullmatch(text) and database_value(text):
         return SourceCommitment(Category.CONSTRAINTS_INTEGRATIONS, "constraints_or_integrations")
     if database_exclusion(text):
@@ -104,7 +109,8 @@ def audited_commitment(passage: str) -> SourceCommitment | None:
         ) == "primary" else None)
     if label := BUDGET_LABEL.match(text):
         value = text[label.end():].rstrip(".! ")
-        if MONEY.fullmatch(value):
+        opening = re.split(r",\s*including\s+", value, maxsplit=1, flags=re.I)[0]
+        if MONEY.fullmatch(opening) and len(budget_values(value)) == 1:
             return SourceCommitment(Category.BUDGET, "budget")
         if len(budget_values(value)) > 1 and re.search(r"\bor\b", value, re.I):
             return SourceCommitment(Category.BUDGET, "budget", uncertain=True)
@@ -126,16 +132,18 @@ def navigation_destinations(text: str) -> bool:
     return len(labels) >= 2 and all(label[:1].isupper() and re.fullmatch(r"[\w '&/-]{1,40}", label) for label in labels)
 
 
-def acceptance_list_items(text: str):
-    """Return the exact item regions in an explicitly headed acceptance list."""
-    in_list = False
-    for line in re.finditer(r"[^\r\n]+", text):
+def headed_section_regions(text: str, headings: str):
+    """Return exact source line regions in a declared section."""
+    heading = re.compile(rf"(?:#{{1,6}}\s+)?(?:\d+[.)]\s+)?(?:{headings})\s*:?", re.I)
+    in_list = started = False
+    for line in re.finditer(r"^[^\r\n]*", text, re.M):
         value = line[0].strip()
-        if re.fullmatch(r"(?:#{1,6}\s+)?(?:acceptance (?:criteria|tests)|definition of done)\s*:?", value, re.I):
-            in_list = True
-        elif in_list and re.match(r"^(?:[-*•]|\d+[.)])\s+", value):
+        if heading.fullmatch(value):
+            in_list, started = True, False
+        elif in_list and value and not value.startswith("#"):
+            started = True
             yield line.start(), line.end()
-        else:
+        elif value or started:
             in_list = False
 
 ASSERTIONS = {
