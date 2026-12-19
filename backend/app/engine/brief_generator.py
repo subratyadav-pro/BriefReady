@@ -103,17 +103,24 @@ def generate_project_brief(
             continue
         entries = [item for item in confirmed
                    if item.category in categories and item.id != OVERVIEW_ID and item not in audiences]
-        if title in {"Objectives and scope", "Design and technical requirements"} and entries:
+        if title in {"Objectives and scope", "Design and technical requirements", "Deliverables"} and entries:
             lines.extend(("", f"## {title}", ""))
             if title == "Objectives and scope":
                 groups = (
                     ("Scope", [item for item in entries if not item.scope_priority or item.scope_priority.value != ScopePriority.OUT_OF_SCOPE]),
                     ("Exclusions", [item for item in entries if item.scope_priority and item.scope_priority.value == ScopePriority.OUT_OF_SCOPE]),
                 )
-            else:
+            elif title == "Design and technical requirements":
                 groups = (
                     ("User interface", [item for item in entries if item.category == Category.DESIGN_UX]),
-                    ("Technical architecture and stack", [item for item in entries if item.category == Category.CONSTRAINTS_INTEGRATIONS]),
+                    ("Non-functional requirements", [item for item in entries if item.facet]),
+                    ("Technical architecture and stack", [item for item in entries
+                     if item.category == Category.CONSTRAINTS_INTEGRATIONS and not item.facet]),
+                )
+            else:
+                groups = (
+                    ("Required pages", [item for item in entries if item.id == "decision:required_pages"]),
+                    ("Handover items", [item for item in entries if item.id != "decision:required_pages"]),
                 )
             for heading, group in groups:
                 if group:

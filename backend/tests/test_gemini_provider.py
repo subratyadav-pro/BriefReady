@@ -33,6 +33,7 @@ def settings(**overrides):
 @pytest.mark.parametrize("status,reason,same_project,deny_second,expected_keys", [
     (400, "API_KEY_INVALID", True, False, ["primary", "backup"]),
     (403, "API_KEY_EXPIRED", True, False, ["primary", "backup"]),
+    (403, "API_KEY_REVOKED", True, False, ["primary", "backup"]),
     (400, "API_KEY_INVALID", False, False, ["primary"]),
     (403, "API_KEY_SERVICE_BLOCKED", True, False, ["primary"]),
     (429, "API_KEY_INVALID", True, False, ["primary"]),
