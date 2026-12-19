@@ -117,7 +117,13 @@ The pending readiness indicator keeps the category score unavailable for partial
 
 The private offline suite passed 535 checks with zero failures or skips. Both production build modes passed bundle scans. Chromium verified full and pending readiness at desktop, tablet, and mobile widths.
 
-The frozen 30-specification benchmark passed 30/30 with injected extraction candidates. It retained all 250 expected facts, matched all 270 evidence spans exactly, and produced no false confirmations, false uncertainty, false missing decisions, or duplicate questions for the same decision. These measurements evaluate the offline pipeline with known candidates. Hosted acceptance of the full workflow and the original canteen response remain unverified.
+The frozen 30-specification benchmark passed 30/30 with injected extraction candidates. It retained all 250 expected facts, matched all 270 evidence spans exactly, and produced no false confirmations, false uncertainty, false missing decisions, or duplicate questions for the same decision. These measurements evaluate the offline pipeline with known candidates. The original canteen response remains unavailable.
+
+## V1.0.2 acceptance
+
+V1.0.2 tags deployed application commit `f2c563d19a92ca6d5b25f4735c3efa2a4699a213`. The final offline suite passed 540 checks with zero failures or skips. Both production build modes passed bundle scans. The owner confirmed the Render commit and quota settings. Vercel and Render health returned HTTP 200, CORS admitted the production frontend and rejected an unrelated origin, and anonymous invalid payloads returned HTTP 422. The provider-free starter returned six questions.
+
+On 19 December 2026 the synthetic telescope reservations specification returned HTTP 200 in 3.625 seconds with completed status. It confirmed all nine expected decisions, returned nine exact source spans, and asked no clarification questions. All eight applicable categories were resolved, yielding 100% readiness. A metadata-only refinement verified the signed snapshot and preserved the analysis identity, sources, and readiness. One detailed request was submitted under a maximum of two Gemini attempts. The exact upstream attempt count was unavailable from the public API. This is one live acceptance example. The labeled offline example remains the quota-independent demonstration.
 
 On December 17, 2026, the exact request “i want to make an app” returned HTTP 200 in 0.89 seconds through the provider-free path. It produced six starter questions, preserved the source wording, and showed a limited plan without a readiness score in the workspace. One authorized synthetic live analysis returned HTTP 200 in 4.67 seconds. It confirmed all six decisions selected for the acceptance gate, returned 14 exact evidence spans, and calculated 78% readiness. It missed an explicit content-ownership statement, so that decision still appeared as missing.
 
