@@ -210,7 +210,7 @@ The V1 release candidate passed **495 offline checks** on December 17, 2026, wit
 
 **V1.0.0** identifies the deployed application commit `13383d230a5d0dacc24007941767fd447632983f`. Hosted acceptance covered public access, CORS, client rate limiting, signed refinement, and responsive error recovery. [Production site](https://briefready-flax-phi.vercel.app/) · [GitHub release](https://github.com/subratyadav-pro/BriefReady/releases/tag/v1.0.0)
 
-**V1.0.1** adds a provider-free starter for a bare app idea, partial analysis during provider outages, and bounded retries under the existing Redis quota. Hosted acceptance verified the starter and one synthetic live analysis. [Release verification](docs/V1-release.md#v101-acceptance) · [GitHub release](https://github.com/subratyadav-pro/BriefReady/releases/tag/v1.0.1)
+**V1.0.2** adds clearer partial readiness, broader provider-free starters, and separate diagnostics for BriefReady and Gemini limits. Hosted acceptance returned a complete synthetic assessment in 3.625 seconds, with nine expected decisions confirmed and nine exact evidence spans. [Release verification](docs/V1-release.md#v102-acceptance) · [GitHub release](https://github.com/subratyadav-pro/BriefReady/releases/tag/v1.0.2)
 
 The RC4 suite passed **436 offline checks**, including **361 backend tests and 18 frontend tests**, with **zero failures or skips**. Both live-capable and offline-only production builds passed. The checks covered browser workflows, captured provider responses, prior-analysis preservation, and signed snapshot integrity.
 
