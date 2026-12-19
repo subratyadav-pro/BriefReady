@@ -71,6 +71,45 @@ def test_model_grouping_does_not_turn_different_verified_obligations_into_a_conf
     assert {tuple(e.quote for e in row.evidence) for row in schedule} == {(handoff,), (delivery,)}
 
 
+@pytest.mark.parametrize("technology,budget,delivery", [
+    ("Frontend framework: Svelte.", "The approved project budget is INR 12000.", "Deliver by 20 August 2027."),
+    ("Use Django for the backend.", "Project budget: EUR 4000.", "Deliver by 20 September 2027."),
+])
+def test_exact_cross_category_paragraph_retains_each_commitment(technology, budget, delivery):
+    source = prepare_original(f"Reference: dispatch prototype.\n{technology} {budget} {delivery}")
+    paragraph = f"{technology} {budget} {delivery}"
+    candidate = RequirementCandidate(
+        category=Category.OBJECTIVE_SCOPE, basis="explicit", statement=paragraph,
+        ambiguity=None, potential_conflict=None, evidence=[CandidateQuote(source_id=source.source_id, quote=paragraph)],
+    )
+    result = analyse_missing_decisions([candidate], [source])
+    expected = {technology: Category.CONSTRAINTS_INTEGRATIONS, budget: Category.BUDGET, delivery: Category.TIMELINE}
+    for quote, category in expected.items():
+        row, = [row for row in result.requirements if row.category == category
+                and any(span.quote == quote for span in row.evidence)]
+        assert row.status == "confirmed"
+        assert all(source.text[span.start:span.end] == span.quote for span in row.evidence)
+
+
+def test_explicit_scope_exclusion_does_not_create_a_payment_gap_and_preserves_opposition():
+    exclusion = "Online payments are excluded from the project scope."
+    for included in (False, True):
+        positive = "Accept online payments."
+        source = prepare_original(f"Build a reservations website. {exclusion}" + (f" {positive}" if included else ""))
+        facts = [RequirementCandidate(category="functional_features", basis="explicit", statement=positive,
+                                      ambiguity=None, potential_conflict=None,
+                                      evidence=[CandidateQuote(source_id=source.source_id, quote=positive)])] if included else []
+        result = analyse_missing_decisions(facts, [source])
+        scope = next(row for row in result.requirements if row.id == "decision:scope")
+        assert scope.scope_priority.value == "out_of_scope" and scope.evidence[0].quote == exclusion
+        payment = next((row for row in result.requirements if row.id == "decision:payment_functionality"), None)
+        if included:
+            assert payment.status == "unclear"
+            assert {span.quote for span in payment.evidence} == {positive, exclusion}
+        else:
+            assert payment is None and not any(row.id == "decision:payment_provider" for row in result.requirements)
+
+
 @pytest.mark.parametrize("other,expected", [
     ("", "confirmed"),
     ("Testing must be completed by 28 January 2027.", "unclear"),

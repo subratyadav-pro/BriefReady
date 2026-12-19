@@ -149,6 +149,8 @@ export function clientBrief(analysis) {
   const requirements = new Map(analysis.requirements.map((item) => [item.id, item]));
   const questions = new Map(analysis.questions.map((item) => [item.requirement_id, item]));
   let section;
+  let tableStarted = false;
+  const professional = analysis.brief.includes('**Document revision:**');
   return analysis.brief.split('\n').flatMap((line) => {
     if (line.startsWith('## ')) section = line;
     // Older snapshots also list these questions in a separate section.
@@ -168,6 +170,14 @@ export function clientBrief(analysis) {
       const nextStep = [...prompts].join(' ') || clientExplanation(item);
       return `- **${statusLabels[item.status]}:** ${title}. ${markdownText(nextStep)}`;
     }
-    return line.replace(references, (reference, id) => requirements.has(id) ? '' : reference);
+    const text = line.replace(references, (reference, id) => requirements.has(id) ? '' : reference);
+    if (professional && item.status === 'confirmed' && section === '## Confirmed functional requirements'
+        && text.startsWith('- ')) {
+      const row = `| \` ${item.id} \` | ${text.slice(2)} |`;
+      if (tableStarted) return row;
+      tableStarted = true;
+      return ['| Reference | Verified requirement |', '| --- | --- |', row];
+    }
+    return text;
   }).join('\n');
 }

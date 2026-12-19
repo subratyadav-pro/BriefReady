@@ -12,6 +12,7 @@ from ..config.settings import Settings
 from ..schemas.analysis import Clarification, Source, SourceKind
 from ..schemas.extraction import ExtractionResult
 from ..services.llm_provider import (
+    GeminiCredentialRejected,
     InvalidProviderOutput,
     LLMProvider,
     ProviderRateLimited,
@@ -79,6 +80,15 @@ async def extract_requirements(
                     if exc.stage in {"output_limit", "references"} or attempt + 1 == settings.llm_max_attempts:
                         raise
                     repairing = True
+                except GeminiCredentialRejected as exc:
+                    delay = exc.retry_after or 0
+                    recover = getattr(provider, "recover_credential", None)
+                    if (attempt + 1 == settings.llm_max_attempts or delay > 3
+                            or loop.time() + delay + 0.5 >= deadline or not recover or not recover()):
+                        raise
+                    logger.info("Attempting authorized Gemini credential recovery")
+                    if delay:
+                        await asyncio.sleep(delay)
                 except (ProviderUnavailable, ProviderRateLimited, ProviderTimeout) as exc:
                     transient = (
                         isinstance(exc, ProviderUnavailable) and exc.upstream_status in (None, 502, 503)

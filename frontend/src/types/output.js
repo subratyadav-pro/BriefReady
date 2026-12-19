@@ -45,7 +45,25 @@ export function inlineMarkdown(text) {
 export function markdownBlocks(markdown) {
   const blocks = [];
   let list = null;
-  for (const line of markdown.split(/\r?\n/)) {
+  const lines = markdown.split(/\r?\n/);
+  const cells = (line) => line.trim().slice(1, -1).split(/(?<!\\)\|/).map((cell) => cell.trim());
+  const tableLine = (line) => line?.trim().startsWith('|') && line.trim().endsWith('|');
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
+    if (tableLine(line) && tableLine(lines[index + 1])) {
+      const headings = cells(line);
+      const separator = cells(lines[index + 1]);
+      if (headings.length > 1 && separator.length === headings.length && separator.every((part) => /^:?-{3,}:?$/.test(part))) {
+        const rows = [];
+        index += 1;
+        while (tableLine(lines[index + 1]) && cells(lines[index + 1]).length === headings.length) {
+          rows.push(cells(lines[++index]));
+        }
+        blocks.push({ kind: 'table', headings, rows });
+        list = null;
+        continue;
+      }
+    }
     const bullet = line.match(/^[-*] (.+)$/);
     if (bullet) {
       if (!list) { list = { kind: 'list', items: [] }; blocks.push(list); }

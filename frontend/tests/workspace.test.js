@@ -12,6 +12,20 @@ import { answersForReview, orderedQuestions, suggestedAnswers } from '../src/typ
 const fixture = JSON.parse(readFileSync(new URL('../src/data/demoBookshop.json', import.meta.url), 'utf8'));
 const signed = { ...fixture.initial, snapshot_token: 'a'.repeat(64) };
 
+test('professional plan exports a stable functional requirement table', () => {
+  const id = 'decision:core_functionality';
+  const analysis = {
+    ...signed, requirements: [{ id, status: 'confirmed' }],
+    brief: '# Project brief\n\n**Document revision:** 2\n\n## Confirmed functional requirements\n\n- Export a report with a \\| delimiter. (` decision:core_functionality `)\n',
+  };
+  const text = clientBrief(analysis);
+  assert.match(text, /\| Reference \| Verified requirement \|/);
+  const table = markdownBlocks(text).find((row) => row.kind === 'table');
+  assert.deepEqual(table.rows, [['` decision:core_functionality `', 'Export a report with a \\| delimiter.']]);
+  assert.equal(inlineMarkdown(table.rows[0][1]).map((part) => part.text).join(''), 'Export a report with a | delimiter.');
+  assert.equal(analysis.snapshot_token, signed.snapshot_token);
+});
+
 test('scope priority wording distinguishes suggestions, request labels and user choices', () => {
   const feature = { category: 'functional_features', status: 'confirmed', critical: false };
   assert.equal(scopePrioritySummary(feature), 'Suggested priority: Should have');

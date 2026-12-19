@@ -69,6 +69,16 @@ def test_brief_groups_duplicate_open_decisions_without_losing_references_or_dist
     assert separate_question.text in brief
 
 
+def test_document_revision_and_pending_readiness_are_explicit_without_inventing_title():
+    source = prepare_original("Build a bookings website.")
+    result = analyse_missing_decisions([candidate(source, source.text, Category.DELIVERABLES)], [source])
+    brief = generate_project_brief(result.requirements, [], calculate_readiness(result), revision=3, complete=False)
+    assert "**Document revision:** 3" in brief
+    assert "**Project readiness:** Pending verification" in brief
+    assert "### Executive summary" in brief
+    assert "**Project name:**" not in brief
+
+
 def test_checklist_contains_supported_and_pending_deliverables_with_valid_links():
     source = prepare_original("Build an online store.")
     snapshot = analyse_missing_decisions([
