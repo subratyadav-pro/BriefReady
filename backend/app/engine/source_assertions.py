@@ -7,10 +7,10 @@ from dataclasses import dataclass
 from ..config.decision_rules import CONTENT_MATERIAL
 from ..config.categories import Category
 from ..config.feature_rules import FEATURE_CONDITION, MOBILE_DELIVERABLE, PAYMENT_ASSERTION, feature_directive
-from ..config.technology_choices import technology_selection
+from ..config.technology_choices import named_technology_stack, technology_selection
 from .ambiguity_detector import (
     CALENDAR_DATE, DATABASE_LABEL, MONEY, NEGATION, TENTATIVE, budget_values, database_exclusion, database_value,
-    deadline_values, numeric_dimension,
+    deadline_values, milestone_dates, numeric_dimension,
 )
 from .evidence_validator import CLAUSE_BREAK
 
@@ -82,6 +82,8 @@ def audited_commitment(passage: str) -> SourceCommitment | None:
     qualified = any(rule.search(text) for rule in (FEATURE_CONDITION, TENTATIVE))
     if tech := technology_selection(text):
         return SourceCommitment(Category.CONSTRAINTS_INTEGRATIONS, "constraints_or_integrations", tech[2] or qualified)
+    if named_technology_stack(text):
+        return SourceCommitment(Category.CONSTRAINTS_INTEGRATIONS, "constraints_or_integrations")
     if DATABASE_LABEL.fullmatch(text) and database_value(text):
         return SourceCommitment(Category.CONSTRAINTS_INTEGRATIONS, "constraints_or_integrations")
     if database_exclusion(text):
@@ -92,6 +94,8 @@ def audited_commitment(passage: str) -> SourceCommitment | None:
         return SourceCommitment(Category.OBJECTIVE_SCOPE, "scope", qualified, exclusion=True)
     if ACCEPTANCE_ASSERTION.fullmatch(text):
         return SourceCommitment(Category.ACCEPTANCE_CRITERIA, "acceptance_criteria", qualified)
+    if milestones := milestone_dates(text):
+        return SourceCommitment(Category.TIMELINE, "delivery_deadline" if "primary" in milestones else None)
     if (label := DATE_LABEL.fullmatch(text)) and CALENDAR_DATE.fullmatch(label["date"]) and any(
         year for year, _, _ in deadline_values(label["date"])
     ):
@@ -120,6 +124,19 @@ def navigation_destinations(text: str) -> bool:
         return False
     labels = re.split(r"\s*,\s*(?:and\s+)?|\s+and\s+", match["destinations"])
     return len(labels) >= 2 and all(label[:1].isupper() and re.fullmatch(r"[\w '&/-]{1,40}", label) for label in labels)
+
+
+def acceptance_list_items(text: str):
+    """Return the exact item regions in an explicitly headed acceptance list."""
+    in_list = False
+    for line in re.finditer(r"[^\r\n]+", text):
+        value = line[0].strip()
+        if re.fullmatch(r"(?:#{1,6}\s+)?(?:acceptance (?:criteria|tests)|definition of done)\s*:?", value, re.I):
+            in_list = True
+        elif in_list and re.match(r"^(?:[-*•]|\d+[.)])\s+", value):
+            yield line.start(), line.end()
+        else:
+            in_list = False
 
 ASSERTIONS = {
     "deliverables": re.compile(

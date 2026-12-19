@@ -117,10 +117,39 @@ def budget_values(text: str) -> set[tuple[str, Decimal]]:
     }
 
 
+MILESTONE_CLAUSE = re.compile(
+    rf"(?:the )?(?P<name>(?:final )?(?:development|implementation|design|discovery|"
+    rf"testing|quality assurance|migration|deployment|delivery|launch|handover|sign.off))"
+    rf"\s+(?:(?:must|shall|will) (?:be (?:completed|finished|done) )?)?"
+    rf"(?:by|on|before)\s+(?P<date>{CALENDAR_DATE.pattern})[.!]?", re.I,
+)
+
+
+def milestone_dates(text: str) -> dict[str, set[tuple[int, int, int]]]:
+    """Parse only an exact list of explicitly named dated project obligations."""
+    parts = re.split(r",\s*(?:and\s+)?(?=[a-z])|\s+and\s+", text.strip().lstrip("-*• "), flags=re.I)
+    scoped = {}
+    for part in parts:
+        match = MILESTONE_CLAUSE.fullmatch(part)
+        if not match or not (dates := deadline_values(match["date"])) or not all(date[0] for date in dates):
+            return {}
+        name = match["name"].casefold()
+        scope = "primary" if FINAL_MILESTONE.fullmatch(name) else "event " + name
+        scoped.setdefault(scope, set()).update(dates)
+    return scoped
+
+
+def distinct_milestone_schedule(text: str) -> bool:
+    dates = milestone_dates(text)
+    return len(dates) > 1 and all(len(values) == 1 for values in dates.values())
+
+
 def numeric_dimension(category: Category, text: str) -> str:
     """Identify the specified event or cost independently of its numeric value."""
     text = text.strip().lstrip("-*• ")
     if category == Category.TIMELINE:
+        if milestones := milestone_dates(text):
+            return "primary" if "primary" in milestones else next(iter(milestones)) if len(milestones) == 1 else "schedule"
         text = re.sub(r"^correction:\s*", "", text, flags=re.I)
         condition = ""
         if leading := CONDITIONAL_PREFIX.match(text):
@@ -253,7 +282,17 @@ def assess_ambiguity(
 
     conflict = bool(candidate.potential_conflict)
     dimension = numeric_dimension(candidate.category, candidate.statement)
-    if candidate.category in (Category.TIMELINE, Category.BUDGET) and dimension != "policy":
+    milestones = milestone_dates(candidate.statement) if candidate.category == Category.TIMELINE else {}
+    if len(milestones) > 1:
+        # Compare the date of each obligation separately, including a separately
+        # stated project delivery deadline. Never compare testing with deployment.
+        observed = {scope: set(values) for scope, values in milestones.items()}
+        for _, clause in _decision_passages(sources, linked_source_ids, TIMELINE_LABEL, set(clauses), include_scoped=True):
+            dates = milestone_dates(clause) or {numeric_dimension(Category.TIMELINE, clause): deadline_values(clause)}
+            for scope in observed.keys() & dates.keys():
+                observed[scope].update(dates[scope])
+        conflict |= any(_value_conflict(values, Category.TIMELINE) for values in observed.values())
+    elif candidate.category in (Category.TIMELINE, Category.BUDGET) and dimension != "policy":
         is_timeline = candidate.category == Category.TIMELINE
         duration = dimension.startswith("duration ")
         parse = (lambda text: {match[0].casefold() for match in DURATION.finditer(text)}) if duration else (
@@ -279,9 +318,13 @@ def assess_ambiguity(
         corrected = False
         for source, clause in _decision_passages(sources, linked_source_ids, label, set(clauses),
                                                 include_scoped=dimension != "primary"):
-            if numeric_dimension(candidate.category, clause) != dimension:
-                continue
-            observed = parse(clause)
+            scoped_dates = milestone_dates(clause) if is_timeline else {}
+            if scoped_dates:
+                observed = scoped_dates.get(dimension, set())
+            else:
+                if numeric_dimension(candidate.category, clause) != dimension:
+                    continue
+                observed = parse(clause)
             if not observed:
                 continue
             if len(observed) > 1 and ALTERNATIVE_VALUES.search(clause):
