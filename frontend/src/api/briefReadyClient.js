@@ -7,6 +7,7 @@ const messages = {
   app_ai_quota_exhausted: 'BriefReady reached its daily analysis allowance. Your work is still here.',
   provider_quota_exhausted: 'Gemini reported a quota limit. Your work is still here.',
   app_ai_rate_limited: 'BriefReady is limiting live checks for a short time. Your work is still here.',
+  app_ai_input_rate_limited: 'BriefReady reached its short-term limit for text sent to AI. Your work is still here.',
   provider_rate_limited: 'Gemini is limiting live requests temporarily. Your work is still here.',
   app_ai_input_too_large: 'There’s too much text to check at once. Try shortening your request or answer.',
   ai_rate_limited: 'Live AI is busy. Try again shortly. Your work is still here.',
@@ -75,6 +76,7 @@ export function createBriefReadyClient(baseUrl = apiBaseUrl, fetchRequest = glob
       const timedPrefix = code === 'provider_unavailable' ? 'Live AI is temporarily unavailable.'
         : code === 'client_rate_limited' ? 'Too many requests from this connection.'
         : code === 'app_ai_rate_limited' ? 'BriefReady is limiting live checks for a short time.'
+        : code === 'app_ai_input_rate_limited' ? 'BriefReady reached its short-term limit for text sent to AI.'
         : code === 'provider_rate_limited' ? 'Gemini is limiting live requests temporarily.' : 'Live checks are temporarily busy.';
       const timedMessage = knownDelay && (response.status === 429 || code === 'provider_unavailable')
         ? `${timedPrefix} Try again in ${waitFor(delay)}. Your work is still here.`

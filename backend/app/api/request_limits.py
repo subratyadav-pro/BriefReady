@@ -10,7 +10,7 @@ from time import monotonic
 
 from ..config.settings import Settings
 from ..services.llm_provider import LLMProvider, create_provider
-from .persistent_quota import PersistentQuota, QuotaUnavailable
+from .persistent_quota import INPUT_BUDGET_OFFSET, PersistentQuota, QuotaUnavailable
 
 MINUTE = 60
 DAY = 86_400
@@ -94,18 +94,28 @@ class RequestLimits:
                 self._provider_inputs.popleft()
             active_cost = sum(cost for _, cost in self._provider_inputs)
             excess = input_cost + active_cost - settings.rate_limit_provider_input_tokens_per_minute
+            input_wait = 0
             for timestamp, cost in self._provider_inputs:
                 if excess <= 0:
                     break
                 excess -= cost
-                minute = max(minute, ceil(timestamp + MINUTE - now))
-            if day or minute:
-                raise provider_limit(-max(day, minute) if day else minute)
+                input_wait = ceil(timestamp + MINUTE - now)
+            if day:
+                raise provider_limit(-max(day, minute, input_wait))
+            if input_wait and input_wait >= minute:
+                raise provider_limit(INPUT_BUDGET_OFFSET + input_wait)
+            if minute:
+                raise provider_limit(minute)
             self._provider.append(now)
             self._provider_inputs.append((now, input_cost))
 
 
 def provider_limit(wait: int) -> RequestThrottled:
+    if wait > INPUT_BUDGET_OFFSET:
+        return RequestThrottled(
+            "app_ai_input_rate_limited", "BriefReady reached its short-term limit for text sent to AI.",
+            wait - INPUT_BUDGET_OFFSET,
+        )
     if wait < 0:
         return RequestThrottled("app_ai_quota_exhausted", "BriefReady reached its daily analysis allowance.", -wait)
     return RequestThrottled("app_ai_rate_limited", "BriefReady is limiting live checks for a short time.", wait)
