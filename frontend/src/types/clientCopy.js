@@ -152,7 +152,10 @@ export function clientBrief(analysis) {
   let tableStarted = false;
   const professional = analysis.brief.includes('**Document revision:**');
   return analysis.brief.split('\n').flatMap((line) => {
-    if (line.startsWith('## ')) section = line;
+    if (line.startsWith('## ') || line.startsWith('### ')) {
+      section = line;
+      tableStarted = false;
+    }
     // Older snapshots also list these questions in a separate section.
     if (section === '## Clarification questions') return [];
     if (headings[line]) return headings[line];
@@ -171,13 +174,17 @@ export function clientBrief(analysis) {
       return `- **${statusLabels[item.status]}:** ${title}. ${markdownText(nextStep)}`;
     }
     const text = line.replace(references, (reference, id) => requirements.has(id) ? '' : reference);
-    if (professional && item.status === 'confirmed' && section === '## Confirmed functional requirements'
-        && text.startsWith('- ')) {
+    const tableSection = [
+      '## Confirmed functional requirements', '### Non-functional requirements',
+      '### Technical architecture and stack', '### Required pages', '## Timeline', '## Budget',
+      '## Acceptance criteria',
+    ].includes(section);
+    if (professional && item.status === 'confirmed' && tableSection && text.startsWith('- ')) {
       const row = `| \` ${item.id} \` | ${text.slice(2)} |`;
       if (tableStarted) return row;
       tableStarted = true;
       return ['| Reference | Verified requirement |', '| --- | --- |', row];
     }
-    return text;
+    return professional ? line : text;
   }).join('\n');
 }
