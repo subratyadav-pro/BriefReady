@@ -12,6 +12,7 @@ from ..config.settings import Settings
 from ..engine.brief_generator import generate_deliverables_checklist, generate_project_brief
 from ..engine.clarification_history import ClarificationHistory
 from ..engine.clarification_question_generator import generate_clarification_questions
+from ..engine.evidence_validator import decision_passages
 from ..engine.missing_decision_analyser import DecisionAnalysis, analyse_missing_decisions, infer_project_context
 from ..engine.readiness_calculator import calculate_readiness
 from ..engine.requirement_classifier import classify_candidate, classify_missing_decision
@@ -49,6 +50,28 @@ def starter_kind(text: str) -> str | None:
     if kind in {"website", "web site", "web app"}:
         return "web app" if kind == "web app" else "website"
     return "software project" if kind.startswith("software") or kind == "s/w" else "app"
+
+
+def _verified_passage(
+    passage: tuple[str, int, int, str], verified: set[tuple[str, int, int, str]],
+) -> bool:
+    if passage in verified:
+        return True
+    source_id, start, _, wording = passage
+    parts = [(left, right) for left, right in decision_passages(wording) if wording[left:right].strip()]
+    if len(parts) < 2:
+        return False
+    cursor = 0
+    for left, right in parts:
+        raw = wording[left:right]
+        if wording[cursor:left].strip(" ;\r\n\t"):
+            return False
+        trim_left = left + len(raw) - len(raw.lstrip())
+        trim_right = right - (len(raw) - len(raw.rstrip()))
+        if (source_id, start + trim_left, start + trim_right, raw.strip()) not in verified:
+            return False
+        cursor = right
+    return not wording[cursor:].strip(" ;\r\n\t")
 
 
 APP_STARTER_QUESTIONS = {
@@ -90,7 +113,7 @@ async def build_decisions(
                 for item in decisions.requirements if item.status == RequirementStatus.CONFIRMED
                 for span in item.evidence if item.requirement.strip() == span.quote.strip()}
     source_incomplete = extraction._coverage_limited and (
-        not extraction._uncovered or not verified.issuperset(extraction._uncovered)
+        not extraction._uncovered or not all(_verified_passage(passage, verified) for passage in extraction._uncovered)
     )
     return replace(decisions, incomplete=extraction._incomplete, source_incomplete=source_incomplete,
                    coverage_limited=bool(decisions.coverage_limited or source_incomplete or decisions.unsupported_candidates
@@ -200,7 +223,10 @@ def assemble_analysis(
             priority=Priority.CRITICAL if active[key].critical else Priority.NORMAL,
         ) for key, (_, _, prompt) in APP_STARTER_QUESTIONS.items() if key in active)
     readiness = calculate_readiness(decisions)
-    brief = generate_project_brief(requirements, questions, readiness)
+    brief = generate_project_brief(
+        requirements, questions, readiness, revision=revision,
+        complete=not (local_analysis or decisions.incomplete or decisions.coverage_limited),
+    )
     if local_analysis:
         brief = f"> {LOCAL_ANALYSIS_WARNING}\n\n{brief}"
     return Analysis(

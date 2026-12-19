@@ -101,6 +101,7 @@ def test_only_verified_background_may_be_excluded_from_coverage():
 
 @pytest.mark.parametrize(("omitted", "partial"), [
     ("Fixed development budget: INR 25,000.", False),
+    ("Fixed development budget: INR 25,000; Frontend framework: React.", False),
     ("Staff must make the opening day a success.", True),
 ])
 def test_indexed_coverage_can_be_reconciled_only_by_a_confirmed_full_passage(omitted, partial):
@@ -120,7 +121,7 @@ def test_indexed_coverage_can_be_reconciled_only_by_a_confirmed_full_passage(omi
     if not partial:
         item = next(row for row in result.requirements if row.id == "decision:budget")
         assert item.status == "confirmed"
-        assert item.evidence[0].quote == omitted
+        assert item.evidence[0].quote == omitted.split(";")[0]
 
 
 def test_opposing_verified_passages_across_sections_keep_both_evidence_spans():
