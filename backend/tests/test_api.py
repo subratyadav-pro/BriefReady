@@ -71,6 +71,18 @@ def test_health():
     assert response.json() == {"status": "ok"}
 
 
+def test_root_returns_public_service_info_without_provider():
+    response = asyncio.run(request_api("GET", "/"))
+    assert response.status_code == 200
+    assert response.json() == {
+        "service": "BriefReady API",
+        "version": "1.0.4",
+        "status": "online",
+        "website": "https://briefready-flax-phi.vercel.app/",
+        "health": "/api/health",
+    }
+
+
 def test_health_allows_vite_origin():
     origin = "http://127.0.0.1:5173"
     response = asyncio.run(request_health(origin))
