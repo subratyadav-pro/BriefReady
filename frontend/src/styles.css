@@ -6,6 +6,7 @@
   font-style: normal;
   font-weight: 400 700;
   font-display: swap;
+  font-feature-settings: "ss02", "zero";
 }
 @font-face {
   font-family: Inter;
@@ -13,14 +14,35 @@
   font-style: italic;
   font-weight: 400 700;
   font-display: swap;
+  font-feature-settings: "ss02", "zero";
+}
+
+/* Match Inter's Latin widths and vertical metrics while its files load. */
+@font-face {
+  font-family: "Inter fallback";
+  src: local("Arial"), local("ArialMT");
+  font-style: normal;
+  font-weight: 400 500;
+  size-adjust: 104.4%;
+  ascent-override: 92.79%;
+  descent-override: 23.10%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Inter fallback";
+  src: local("Arial Bold"), local("Arial-BoldMT");
+  font-style: normal;
+  font-weight: 600 700;
+  size-adjust: 98.4%;
+  ascent-override: 98.45%;
+  descent-override: 24.51%;
+  line-gap-override: 0%;
 }
 
 :root {
-  font-family: Inter, Arial, system-ui, sans-serif;
+  font-family: Inter, "Inter fallback", Arial, system-ui, sans-serif;
   font-weight: 400;
   line-height: 1.55;
-  font-feature-settings: "ss02";
-  font-variant-numeric: slashed-zero;
   color: #1c2826;
   background: #f4f6f4;
   font-synthesis: none;
