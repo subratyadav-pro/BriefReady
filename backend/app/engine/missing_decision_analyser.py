@@ -30,7 +30,7 @@ from .requirement_classifier import (
 from .requirement_metadata import requirement_facet
 from .semantic_context import application_data_passage
 from .source_assertions import (
-    DECISION_SUMMARY, MEASURED_RESPONSE, acceptance_list_items, audited_commitment, corroborated_decision,
+    DECISION_SUMMARY, MEASURED_RESPONSE, audited_commitment, corroborated_decision, headed_section_regions,
     equivalent_deliverable, explicit_source_assertion,
     is_reference_passage, named_project_owner, required_pages_evidence,
 )
@@ -188,6 +188,31 @@ def _confirmed_or_unclear(requirements: Sequence[Requirement]) -> Requirement:
     })
 
 
+def _reference_only_summary(key: str, item: Requirement, confirmed: set) -> bool:
+    if (item.status != RequirementStatus.UNCLEAR or item.requirement != DECISIONS[key].title
+            or not item.evidence
+            or re.search(r"contradict|tentative|undecided|condition|conflict", item.reason, re.I)):
+        return False
+    for span in item.evidence:
+        text = span.quote.strip().lstrip("-*• ")
+        if (span.source_id, span.start, span.end) in confirmed or application_data_passage(text):
+            continue
+        if key == "acceptance_criteria" and (
+            re.fullmatch(r"acceptance (?:criteria|tests)\s*:?", text, re.I)
+            or re.search(r"\b(?:approval|sign.off)\b.+\b(?:verify|verifying|review|reviewing)\b", text, re.I)
+        ):
+            continue
+        if key == "budget" and re.fullmatch(r"(?:project )?budget\s*:?", text, re.I):
+            continue
+        if key == "constraints_or_integrations" and (
+            (audited_commitment(text) is not None and audited_commitment(text).category == Category.BUDGET)
+            or re.match(r"^(?:the )?(?:development |project )?team must deliver\b", text, re.I)
+        ):
+            continue
+        return False
+    return True
+
+
 def _separate_constraints(requirements: Sequence[Requirement], sources: dict[str, Source]) -> list[Requirement]:
     """Keep grounded quality targets and prerequisites out of a combined tech decision."""
     conventional = []
@@ -254,9 +279,15 @@ def analyse_missing_decisions(
         if (source_id, _normalise(text.lstrip("-*• "))) not in directly_cited
     ]
     recovered_ids = {id(candidate) for candidate in recoveries}
-    acceptance_regions = {source.source_id: tuple(acceptance_list_items(source.text)) for source in sources}
+    acceptance_regions = {source.source_id: tuple(headed_section_regions(
+        source.text, "acceptance (?:criteria|tests)|definition of done",
+    )) for source in sources}
+    objective_regions = {source.source_id: tuple(headed_section_regions(
+        source.text, "project objectives?|project goals?",
+    )) for source in sources}
     skipped = defaultdict(int)
     transitions = defaultdict(int)
+    misrouted_summaries = defaultdict(int)
     supported = recovered_count = unsupported = 0
     for candidate in (*candidates, *recoveries):
         evidence = validate_evidence(candidate.evidence, source_index)
@@ -285,6 +316,11 @@ def analyse_missing_decisions(
                         if text == candidate.statement.strip() and (span.source_id, text) in source_audit), None)
         recovered_from_source = id(candidate) in recovered_ids
         action = independently_routed_action(candidate.statement, cited)
+        if candidate.category == Category.OBJECTIVE_SCOPE and any(
+            candidate.statement.strip() == span.quote and start <= span.start < span.end <= end
+            for span in evidence for start, end in objective_regions[span.source_id]
+        ):
+            action = "project_objective"
         if candidate.category == Category.FUNCTIONAL_FEATURES and (policy := instruction(candidate.statement)) and policy.scope[2] == "access_policy":
             action = "core_functionality"
         facet = requirement_facet(candidate.statement)
@@ -336,6 +372,9 @@ def analyse_missing_decisions(
             remaining = [quote for quote in candidate.evidence if (quote.source_id, quote.quote) not in application_evidence]
             if not remaining:
                 unsupported += 1
+                for key in slots[candidate.category]:
+                    if candidate.statement.strip().casefold() == DECISIONS[key].title.casefold():
+                        misrouted_summaries[f"{SLOT_PREFIX}{key}"] += 1
                 continue
             candidate = candidate.model_copy(update={"evidence": remaining})
             evidence = validate_evidence(remaining, source_index)
@@ -436,6 +475,13 @@ def analyse_missing_decisions(
                 continue
             if identifier in grouped:
                 matched = grouped.pop(identifier)
+                if key in {"acceptance_criteria", "budget", "delivery_deadline", "constraints_or_integrations"}:
+                    confirmed_spans = {(span.source_id, span.start, span.end) for item in matched
+                                       if item.status == RequirementStatus.CONFIRMED for span in item.evidence}
+                    if confirmed_spans:
+                        retained = [item for item in matched if not _reference_only_summary(key, item, confirmed_spans)]
+                        unsupported -= sum(DIRECT_SUPPORT_REASON in item.reason for item in matched if item not in retained)
+                        matched = retained
                 if key == "constraints_or_integrations":
                     cited = {(span.source_id, span.quote) for item in matched for span in item.evidence}
                     for citation in _mentions(sources, key, category.required_decisions):
@@ -448,16 +494,6 @@ def analyse_missing_decisions(
                             recovered_count += 1
                     requirements.extend(_separate_constraints(matched, source_index))
                 else:
-                    if key == "acceptance_criteria":
-                        confirmed_spans = {(span.source_id, span.start, span.end) for item in matched
-                                           if item.status == RequirementStatus.CONFIRMED for span in item.evidence}
-                        retained = [item for item in matched if not (
-                            item.status == RequirementStatus.UNCLEAR and item.requirement == decision.title
-                            and item.reason == DIRECT_SUPPORT_REASON and item.evidence
-                            and all((span.source_id, span.start, span.end) in confirmed_spans for span in item.evidence)
-                        )]
-                        unsupported -= len(matched) - len(retained)
-                        matched = retained
                     requirements.append(_confirmed_or_unclear(matched))
                 continue
 
@@ -513,6 +549,8 @@ def analyse_missing_decisions(
         item.status == RequirementStatus.UNCLEAR and database_exclusion(item.requirement)
         and any((span.source_id, span.quote) in merged_exclusions for span in item.evidence)
     )]
+    unsupported -= sum(misrouted_summaries[item.id] for item in requirements
+                       if item.status == RequirementStatus.CONFIRMED and item.id in misrouted_summaries)
     represented = {(span.source_id, _normalise(span.quote.lstrip("-*• ")))
                    for item in requirements for span in item.evidence}
     audit_unrepresented = any((source_id, _normalise(text.lstrip("-*• "))) not in represented
