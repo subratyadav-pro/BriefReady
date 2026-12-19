@@ -17,7 +17,7 @@ from ..schemas.analysis import (
 from ..schemas.extraction import CandidateBasis, CandidateQuote, RequirementCandidate
 from .ambiguity_detector import (
     ANSWER_RECONCILIATION_REASON, NEGATION, TENTATIVE, database_exclusion, database_selection, database_value,
-    deadline_values, integration_choice,
+    deadline_values, integration_choice, milestone_dates,
     numeric_dimension,
 )
 from .decision_grounding import atomic_candidates, implementation_only_warning, independently_routed_action
@@ -30,7 +30,8 @@ from .requirement_classifier import (
 from .requirement_metadata import requirement_facet
 from .semantic_context import application_data_passage
 from .source_assertions import (
-    DECISION_SUMMARY, MEASURED_RESPONSE, audited_commitment, corroborated_decision, equivalent_deliverable, explicit_source_assertion,
+    DECISION_SUMMARY, MEASURED_RESPONSE, acceptance_list_items, audited_commitment, corroborated_decision,
+    equivalent_deliverable, explicit_source_assertion,
     is_reference_passage, named_project_owner, required_pages_evidence,
 )
 
@@ -253,6 +254,7 @@ def analyse_missing_decisions(
         if (source_id, _normalise(text.lstrip("-*• "))) not in directly_cited
     ]
     recovered_ids = {id(candidate) for candidate in recoveries}
+    acceptance_regions = {source.source_id: tuple(acceptance_list_items(source.text)) for source in sources}
     skipped = defaultdict(int)
     transitions = defaultdict(int)
     supported = recovered_count = unsupported = 0
@@ -265,6 +267,10 @@ def analyse_missing_decisions(
             grounded_candidates.append((atomic, evidence if atomic is candidate else validate_evidence(atomic.evidence, source_index)))
 
     for candidate, evidence in grounded_candidates:
+        is_acceptance_item = candidate.category == Category.ACCEPTANCE_CRITERIA and any(
+            start <= span.start < span.end <= end
+            for span in evidence for start, end in acceptance_regions[span.source_id]
+        )
         if DECISION_SUMMARY.fullmatch(candidate.statement.strip()) and any(
             span.quote.strip() == candidate.statement.strip() for span in evidence
         ):
@@ -313,6 +319,13 @@ def analyse_missing_decisions(
                 "ambiguity": candidate.ambiguity or ("The selection needs clarification." if audited.uncertain else None),
             })
             action = audited.slot
+            milestones = milestone_dates(candidate.statement) if audited.category == Category.TIMELINE else {}
+            if (len(milestones) > 1 and "event final deployment" in milestones and action is None
+                    and not any(_mentions(sources, "delivery_deadline", slots[Category.TIMELINE]))):
+                action = "delivery_deadline"
+        if is_acceptance_item:
+            candidate = candidate.model_copy(update={"category": Category.ACCEPTANCE_CRITERIA})
+            action = "acceptance_criteria"
         application_evidence = {(span.source_id, span.quote) for span, text in clauses if application_data_passage(text)}
         if application_data_passage(candidate.statement) and application_evidence:
             candidate = candidate.model_copy(update={"category": Category.FUNCTIONAL_FEATURES})
@@ -435,6 +448,16 @@ def analyse_missing_decisions(
                             recovered_count += 1
                     requirements.extend(_separate_constraints(matched, source_index))
                 else:
+                    if key == "acceptance_criteria":
+                        confirmed_spans = {(span.source_id, span.start, span.end) for item in matched
+                                           if item.status == RequirementStatus.CONFIRMED for span in item.evidence}
+                        retained = [item for item in matched if not (
+                            item.status == RequirementStatus.UNCLEAR and item.requirement == decision.title
+                            and item.reason == DIRECT_SUPPORT_REASON and item.evidence
+                            and all((span.source_id, span.start, span.end) in confirmed_spans for span in item.evidence)
+                        )]
+                        unsupported -= len(matched) - len(retained)
+                        matched = retained
                     requirements.append(_confirmed_or_unclear(matched))
                 continue
 
