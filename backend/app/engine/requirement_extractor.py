@@ -7,6 +7,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from ..config.categories import Category
 from ..config.settings import Settings
 from ..schemas.analysis import Clarification, Source, SourceKind
 from ..schemas.extraction import ExtractionResult
@@ -19,6 +20,7 @@ from ..services.llm_provider import (
     create_provider,
 )
 from .conflict_reconciliation import UNVERIFIED_CONFLICT_WARNING, reconcile_conflict_evidence
+from .ambiguity_detector import distinct_milestone_schedule
 from .evidence_validator import EvidenceValidationError, index_sources, validate_evidence
 
 PROMPT_FILE = Path(__file__).resolve().parents[1] / "prompts" / "extraction.txt"
@@ -122,7 +124,14 @@ def parse_candidates(
         raise InvalidProviderOutput("A candidate was missing a verbatim quote from its declared source.", stage="evidence") from None
 
     links = {answer.source_id: answer.requirement_id for answer in clarifications}
-    reconciled = reconcile_conflict_evidence(result.candidates, verified, source_index, links)
+    candidates = [
+        candidate.model_copy(update={"potential_conflict": None})
+        if candidate.category == Category.TIMELINE and candidate.potential_conflict and len(spans) == 1
+        and candidate.statement.strip() == spans[0].quote and distinct_milestone_schedule(spans[0].quote)
+        else candidate
+        for candidate, spans in zip(result.candidates, verified, strict=True)
+    ]
+    reconciled = reconcile_conflict_evidence(candidates, verified, source_index, links)
     logger.info("Extraction grounded source_id=%s verified=%d retained=%d conflicts_removed=%d",
                 source_id, len(verified), len(reconciled), len(verified) - len(reconciled))
     output = ExtractionResult(candidates=reconciled)

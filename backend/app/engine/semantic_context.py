@@ -31,12 +31,30 @@ FIELD_TYPE = re.compile(
     r"\b(?:field|column)\s+is\s+(?:a|an)\s+(?:text|date|number|numeric|boolean|read-only)\s+(?:field|column)\b",
     re.I,
 )
+PROJECT_CONTEXT = re.compile(
+    r"\b(?:(?:project|development|implementation) (?:budget|cost|fee|deadline|payment|invoice)|"
+    r"(?:delivery|deployment|launch) deadline|project delivery)\b", re.I,
+)
+DOMAIN_CHARGE = re.compile(
+    r"\b(?:overdue|late|library|borrowing|booking|rental|parking|transaction|convenience|"
+    r"cancellation)\s+(?:library\s+)?(?:fees?|fines?|charges?|penalt(?:y|ies))\b|"
+    r"\b(?:fees?|fines?|charges?|penalt(?:y|ies))\b[^.!?;]{0,65}\bper\s+(?:day|booking|item|transaction|hour)\b|"
+    r"\b(?:invoice|order|transaction|ticket)\s+(?:amounts?|totals?|prices?)\b", re.I,
+)
+DOMAIN_SCHEDULE = re.compile(
+    r"\b(?:book|books?|borrowing|loan|loans?|checkout|return|rental|booking|invoice|"
+    r"subscription|payment|parcel|appointment)\s+(?:return\s+)?(?:due|return|expiry|expiration)\s+dates?\b|"
+    r"\b(?:books?|loans?|returns?|invoices?|payments?|subscriptions?)\b[^.!?;]{0,40}"
+    r"\b(?:are|is|be)\s+due\b", re.I,
+)
 
 
 def application_data_passage(text: str) -> bool:
     """Require a data operation and affected data, or an explicit schema declaration."""
     text = text.strip().lstrip("-*• ")
     text = CONDITIONAL_PREFIX.sub("", text, count=1)
+    if not PROJECT_CONTEXT.search(text) and (DOMAIN_CHARGE.search(text) or DOMAIN_SCHEDULE.search(text)):
+        return True
     if BARE_DATA_LABEL.match(text) or APPLICATION_DESCRIPTION.match(text) or FIELD_TYPE.search(text):
         return True
     match = OPERATION.match(text)
