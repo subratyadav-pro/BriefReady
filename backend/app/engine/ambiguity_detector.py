@@ -65,7 +65,7 @@ PRIMARY_DATE = re.compile(r"(?:the )?(?:(?:final |project )?(?:delivery )?deadli
 DURATION = re.compile(r"\b\d+\s+(?:(?:calendar|business)\s+)?(?:days?|weeks?|months?|years?)\b", re.I)
 CONDITION_TAIL = re.compile(r"\b(?:if|unless|provided that|subject to)\b", re.I)
 NAMED_BUDGET = re.compile(r"^(?:the\s+)?(?P<name>[\w -]+?)\s+(?:budget|costs?|charges?|fees?)\b", re.I)
-PRIMARY_BUDGET = re.compile(r"(?:(?:project|total|fixed|overall|development)\s*)+", re.I)
+PRIMARY_BUDGET = re.compile(r"(?:(?:project|total|fixed|overall|development|approved)\s*)+", re.I)
 INTEGRATION_SELECTION = re.compile(
     r"(?P<role>[\w -]{1,60}?)\s+(?:provider|service|gateway|processor)\s*:\s*(?P<value>[A-Z][\w-]*(?: [A-Z][\w-]*){0,2})[.!]?"
 )

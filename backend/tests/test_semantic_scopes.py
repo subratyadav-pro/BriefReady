@@ -96,15 +96,15 @@ def test_milestone_series_uses_its_explicit_obligations(other, expected):
 
 def test_labelled_technologies_and_acceptance_facts_recover_cross_category_summary():
     authored = [
-        ("Frontend: Vue.", "design_ux"),
-        ("Use Django for the backend.", "design_ux"),
+        ("The frontend must use Vue and Bootstrap CSS.", "design_ux"),
+        ("The backend must use Django with Python 3.12.", "design_ux"),
         ("CSS framework: Bulma.", "design_ux"),
-        ("Authentication: JWT.", "design_ux"),
+        ("Authentication must use JWT with role-based access control.", "design_ux"),
         ("The export must contain 50 audit records.", "acceptance_criteria"),
         ("A signed-in user must be able to download a report.", "acceptance_criteria"),
     ]
-    text = "\n".join([*(quote for quote, _ in authored[:4]), "## Acceptance criteria",
-                       *(f"- {quote}" for quote, _ in authored[4:])])
+    text = "\n".join([*(quote for quote, _ in authored[:4]), "## 4. Acceptance criteria",
+                       " ".join(quote for quote, _ in authored[4:])])
     source = prepare_original(text)
     candidates = [
         RequirementCandidate(category=category, basis="explicit", statement=quote, ambiguity=None, potential_conflict=None,
@@ -139,7 +139,7 @@ def test_library_style_website_keeps_only_real_gaps_until_explicit_source_answer
         ("The website must have a responsive layout.", "design_ux"),
         ("Technology stack: React, Tailwind CSS, FastAPI, PostgreSQL, and JWT.", "design_ux"),
         ("Development must be completed by 20 January 2027, testing by 27 January 2027, and final deployment by 31 January 2027.", "timeline"),
-        ("Development budget: INR 15000.", "budget"),
+        ("The total approved project budget is INR 15000, including testing and hosting.", "budget"),
         ("The operations lead handles final approval.", "responsibilities_content"),
         ("Acceptance criteria: process 20 test returns without errors.", "acceptance_criteria"),
     ]
@@ -153,7 +153,9 @@ def test_library_style_website_keeps_only_real_gaps_until_explicit_source_answer
         {"statement": quote, "category": category, "basis": "explicit", "ambiguity": None,
          "potential_conflict": None, "evidence": [{"source_id": source.source_id, "quote": quote}]}
         for quote, category in authored
-    ]})
+    ] + [{"statement": "Delivery deadline", "category": "timeline", "basis": "explicit",
+          "ambiguity": "The candidate mixes delivery with application dates.", "potential_conflict": None,
+          "evidence": [{"source_id": source.source_id, "quote": "Show loan due dates to members."}]}]})
     parsed = parse_candidates(raw, {source.source_id: source.text}, sources=[source])
     result = analyse_missing_decisions(parsed.candidates, [source])
     pending = set() if resolved else {"decision:required_pages", "decision:content_owner"}
@@ -161,6 +163,7 @@ def test_library_style_website_keeps_only_real_gaps_until_explicit_source_answer
     assert all(row.status == "missing" and not row.evidence for row in result.requirements if row.id in pending)
     assert {q.requirement_id for q in generate_clarification_questions(result.requirements)} == pending
     assert calculate_readiness(result).score == score
+    assert not result.unsupported_candidates
     assert all(source.text[span.start:span.end] == span.quote for row in result.requirements for span in row.evidence)
 
 
