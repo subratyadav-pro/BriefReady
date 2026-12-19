@@ -129,6 +129,14 @@ On December 17, 2026, the exact request “i want to make an app” returned HTT
 
 Hosted browser checks passed on desktop, tablet, and mobile using a simulated quota response. A provider-free signed refinement passed live Redis admission and advanced the assessment revision. The live analysis was bounded to at most two upstream Gemini calls. Provider-side usage telemetry was unavailable, so the exact upstream attempt count and live retry behavior remain unverified.
 
+## V1.0.3 acceptance
+
+V1.0.3 tags application commit `6600f8d4907cf142b040d718bd53550f97de9cce`. Vercel reported success and the owner confirmed that Render was serving this commit. Render health returned HTTP 200 and allowed the production frontend. Before and after integration, the private suite passed 554 offline checks with zero failures or skips.
+
+The redacted library response was replayed offline using its captured decisions and exact source spans. Genuine gaps remained for required pages and content ownership. The result was 30 confirmed, zero unclear, two missing, 94% decision progress, and 78% readiness. All 32 returned evidence spans matched the source. The replay reconstructs candidates from the final response. It does not measure a fresh model extraction of that request.
+
+The single hosted synthetic equipment-loan assessment returned HTTP 200 in 4.563 seconds with completed status. It confirmed all 14 independently labeled decisions, returned 14 exact evidence spans, and asked zero questions. No unsupported confirmations or budget and deadline scope errors were observed. All nine applicable categories were resolved, yielding 100% readiness. An edit-only revision verified the signed snapshot. The exact upstream attempt count is unavailable from the public API. The request used the existing maximum of two provider attempts and no client retry.
+
 ## Security and release limitations
 
 - Production requires exact HTTPS CORS origins and a persistent signing secret. Hosted frontend builds use an explicit HTTPS API origin. Secrets stay on the server and QA checks credentials, safe rendering, invalid bodies, fabricated evidence, duplicate requests and tampered snapshots.
