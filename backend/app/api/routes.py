@@ -19,7 +19,7 @@ from ..services.analysis_service import (
     COVERAGE_WARNING, INCOMPLETE_WARNING, UnusableAnalysis, build_analysis, quota_limited_analysis,
 )
 from ..services.llm_provider import (
-    InvalidProviderOutput, LLMProvider, ProviderConfigurationError, ProviderError, ProviderPayloadTooLarge,
+    GeminiCredentialRejected, InvalidProviderOutput, LLMProvider, ProviderConfigurationError, ProviderError, ProviderPayloadTooLarge,
     ProviderQuotaExhausted, ProviderRateLimited,
     ProviderRefused, ProviderRequestRejected, ProviderTimeout, ProviderUnavailable,
 )
@@ -34,6 +34,7 @@ trace_logger = logging.getLogger("uvicorn.error.briefready.requests")
 
 PROVIDER_FAILURES = {
     ProviderConfigurationError: (502, ("provider_configuration_error", "Live AI setup needs attention.")),
+    GeminiCredentialRejected: (502, ("provider_configuration_error", "Live AI setup needs attention.")),
     ProviderRateLimited: (429, ("provider_rate_limited", "The AI provider is limiting requests temporarily.")),
     ProviderQuotaExhausted: (429, ("provider_quota_exhausted", "The AI provider reported that its usage quota was reached.")),
     ProviderTimeout: (504, None),

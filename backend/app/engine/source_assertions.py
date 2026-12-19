@@ -48,7 +48,8 @@ MEASURED_RESPONSE = re.compile(
     r"\s+(?:within|in less than|in at most|under)\s+\d+(?:\.\d+)?\s+(?:ms|milliseconds?|seconds?|minutes?)[.!]?$", re.I,
 )
 SCOPE_EXCLUSION = re.compile(
-    r"^(?:out of scope\s*:\s*|(?:the )?first release excludes\s+)[^.!?;]{2,180}[.!]?$", re.I,
+    r"^(?:(?:out of scope\s*:\s*|(?:the )?first release excludes\s+)[^.!?;]{2,180}|"
+    r"[^.!?;]{2,100}\s+(?:is|are) excluded from (?:the )?(?:current |project )?scope)[.!]?$", re.I,
 )
 ACCEPTANCE_ASSERTION = re.compile(
     r"^acceptance criteria\s*:\s*(?:process|handle|complete|pass|support|return|produce|display)\s+"

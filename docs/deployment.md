@@ -43,6 +43,8 @@ Start by signing in to the [Upstash console](https://console.upstash.com/) and c
 | `LLM_PROVIDER` | `gemini` |
 | `LLM_MODEL` | `gemini-3.5-flash-lite` |
 | `GEMINI_API_KEY` | The secret key from the existing Free-tier Google project |
+| `GEMINI_BACKUP_API_KEY` | Optional secret replacement key from the same Google Cloud project |
+| `GEMINI_BACKUP_SAME_PROJECT` | Leave false unless the Render operator verifies both keys belong to the same project |
 | `SNAPSHOT_SIGNING_KEY` | A separate cryptographically random secret, at least 32 characters. Keep the same value across every restart and redeploy. |
 | `UPSTASH_REDIS_REST_URL` | The HTTPS REST origin issued by Upstash. |
 | `UPSTASH_REDIS_REST_TOKEN` | The secret write token from the Free Redis database. |
@@ -104,6 +106,8 @@ Fetch `/api/health` and post an empty JSON object to the two API endpoints to ve
 For the quota update, apply the environment values in the table to the existing Render service with the patch commit. Keep `LLM_PROVIDER=gemini`, `LLM_MODEL=gemini-3.5-flash-lite`, `LLM_RETRY_TRANSIENT=true`, and `LIMITED_ANALYSIS_ENABLED=true` for the current production model and fallback behavior. Keep the existing key, Redis database, and signing key. Verify the Render key’s owning project in Google AI Studio and check that project’s current model limits before raising the application allowance. Google applies quota per project, and its daily reset is at midnight Pacific time. BriefReady counts its own traffic on a rolling 24-hour window. [Gemini rate limits](https://ai.google.dev/gemini-api/docs/rate-limits)
 
 Redis reserves the minute request, daily request, and estimated input budgets in one operation before each provider attempt, including repairs and retries. It counts attempted dispatches even when Gemini returns an error. The estimate uses UTF-8 bytes for the instructions, sources and history, and schema, plus a framing allowance. This protects a local budget without another provider call. Google’s tokenizer and other traffic on the same project can still make actual usage differ. The short `provider:input-minute` window starts with the new code. Existing request counters keep their keys and expire normally.
+
+The optional backup key is considered only after Gemini identifies the primary key as invalid or expired. The backend uses the existing attempt slot and Redis reservation for recovery, and honors any cooldown within the request deadline. Quota errors, throttling, outages, and generic permission errors do not switch keys. The operator must verify the shared project in Google AI Studio before opting in. BriefReady does not try to discover project ownership from private credentials at runtime.
 
 To investigate a 429, match the response code and request ID with sanitized Render diagnostics:
 

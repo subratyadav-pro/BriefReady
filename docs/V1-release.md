@@ -137,6 +137,14 @@ The redacted library response was replayed offline using its captured decisions 
 
 The single hosted synthetic equipment-loan assessment returned HTTP 200 in 4.563 seconds with completed status. It confirmed all 14 independently labeled decisions, returned 14 exact evidence spans, and asked zero questions. No unsupported confirmations or budget and deadline scope errors were observed. All nine applicable categories were resolved, yielding 100% readiness. An edit-only revision verified the signed snapshot. The exact upstream attempt count is unavailable from the public API. The request used the existing maximum of two provider attempts and no client retry.
 
+## V1.0.4 acceptance
+
+The Render candidate was `11fc163747d857fb7e089c4695bf8c24f59a9544`. Offline acceptance passed 568 checks with zero failures or skips. Both production build modes passed credential scans. Chromium verified the professional brief, stable references, preview edits, clipboard, Markdown download, and print-to-PDF on the development build.
+
+One hosted synthetic equipment-loan assessment completed with HTTP 200 in 5.266 seconds. It confirmed all 14 labeled decisions with 14 exact evidence spans, zero unsupported confirmations, and zero questions. All nine applicable categories were resolved. The generated brief matched its revision, readiness, requirements, technology, dates, budget, and acceptance criteria. A signed edit-only revision passed. The public API did not report whether the server used its second allowed Gemini attempt.
+
+One captured library assessment was replayed offline and retained its two genuine gaps. A second library capture was unavailable for replay. The existing V1.0.3 hackathon submission remains available.
+
 ## Security and release limitations
 
 - Production requires exact HTTPS CORS origins and a persistent signing secret. Hosted frontend builds use an explicit HTTPS API origin. Secrets stay on the server and QA checks credentials, safe rendering, invalid bodies, fabricated evidence, duplicate requests and tampered snapshots.

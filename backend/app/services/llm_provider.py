@@ -32,6 +32,10 @@ class ProviderConfigurationError(ProviderError):
     pass
 
 
+class GeminiCredentialRejected(ProviderConfigurationError):
+    """Gemini explicitly rejected the primary key as invalid or expired."""
+
+
 class ProviderUnavailable(ProviderError):
     pass
 
@@ -154,6 +158,8 @@ async def post_completion(
         raise ProviderTimeout("The LLM provider timed out.", upstream_status=status)
     if status == 413:
         raise ProviderPayloadTooLarge("The LLM provider rejected the payload size.", upstream_status=status)
+    if gemini and status in (400, 401, 403) and _gemini_key_rejected(response, recoverable_only=True):
+        raise GeminiCredentialRejected("Gemini rejected the credential.", upstream_status=status, retry_after=retry_after)
     if status in (401, 403) or (gemini and status == 400 and _gemini_key_rejected(response)):
         raise ProviderConfigurationError("The LLM provider rejected access.", upstream_status=status)
     if status in (400, 404, 422):
@@ -196,11 +202,13 @@ def _gemini_error_details(response: httpx.Response, detail_type: str, *, status:
     return [detail for detail in details if isinstance(detail, dict) and detail.get("@type") == detail_type]
 
 
-def _gemini_key_rejected(response: httpx.Response) -> bool:
+def _gemini_key_rejected(response: httpx.Response, *, recoverable_only: bool = False) -> bool:
+    reasons = {"API_KEY_INVALID", "API_KEY_EXPIRED"}
+    if not recoverable_only:
+        reasons.update(("API_KEY_SERVICE_BLOCKED", "API_KEY_HTTP_REFERRER_BLOCKED", "API_KEY_IP_ADDRESS_BLOCKED"))
     return any(
         detail.get("domain") == "googleapis.com"
-        and detail.get("reason") in ("API_KEY_INVALID", "API_KEY_EXPIRED", "API_KEY_SERVICE_BLOCKED",
-                                     "API_KEY_HTTP_REFERRER_BLOCKED", "API_KEY_IP_ADDRESS_BLOCKED")
+        and detail.get("reason") in reasons
         for detail in _gemini_error_details(response, "type.googleapis.com/google.rpc.ErrorInfo")
     )
 
@@ -275,8 +283,18 @@ class GeminiProvider:
         if not re.fullmatch(r"gemini-[a-z0-9][a-z0-9.-]*", model):
             raise ProviderConfigurationError("LLM_MODEL must be a Gemini model ID.")
         self._key = key
+        backup = settings.gemini_backup_api_key
+        self._backup = backup if (
+            settings.gemini_backup_same_project and backup and backup.get_secret_value().strip() and backup != key
+        ) else None
         self._model = model
         self._transport = transport
+
+    def recover_credential(self) -> bool:
+        if self._backup is None:
+            return False
+        self._key, self._backup = self._backup, None
+        return True
 
     async def complete(
         self, *, instructions: str, source_data: str, schema: dict, timeout_seconds: float

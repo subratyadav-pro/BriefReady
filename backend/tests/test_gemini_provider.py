@@ -4,6 +4,8 @@ import json
 import httpx
 import pytest
 
+from app.api.persistent_quota import PersistentQuota
+from app.api.request_limits import BudgetedProvider, RequestLimits, RequestThrottled
 from app.config.settings import Settings
 from app.engine.input_processor import prepare_original
 from app.engine.requirement_extractor import extract_requirements
@@ -26,6 +28,57 @@ def settings(**overrides):
         "llm_provider": "gemini", "llm_model": None, "gemini_api_key": None,
         "llm_api_key": "fake-generic-key",
     } | overrides))
+
+
+@pytest.mark.parametrize("status,reason,same_project,deny_second,expected_keys", [
+    (400, "API_KEY_INVALID", True, False, ["primary", "backup"]),
+    (403, "API_KEY_EXPIRED", True, False, ["primary", "backup"]),
+    (400, "API_KEY_INVALID", False, False, ["primary"]),
+    (403, "API_KEY_SERVICE_BLOCKED", True, False, ["primary"]),
+    (429, "API_KEY_INVALID", True, False, ["primary"]),
+    (503, "API_KEY_INVALID", True, False, ["primary"]),
+    (400, "API_KEY_INVALID", True, True, ["primary"]),
+])
+def test_credential_recovery_requires_specific_failure_and_shared_reservation(
+    status, reason, same_project, deny_second, expected_keys,
+):
+    source = prepare_original("Deliver by 20 January 2027.")
+    config = settings(
+        gemini_api_key="primary", gemini_backup_api_key="backup", gemini_backup_same_project=same_project,
+        upstash_redis_rest_url="https://mock.upstash.io", upstash_redis_rest_token="synthetic-redis",
+    )
+    keys, reservations = [], []
+
+    def reserve(request):
+        command = json.loads(request.content)
+        reservations.append(command)
+        assert command[3:6] == [
+            "briefready:{v1-quota}:provider:minute", "briefready:{v1-quota}:provider:day",
+            "briefready:{v1-quota}:provider:input-minute",
+        ]
+        return httpx.Response(200, json={"result": 60 if deny_second and len(reservations) == 2 else 0})
+
+    def respond(request):
+        keys.append(request.headers["x-goog-api-key"])
+        if len(keys) == 1:
+            return httpx.Response(status, json={"error": {"details": [{
+                "@type": "type.googleapis.com/google.rpc.ErrorInfo", "domain": "googleapis.com", "reason": reason,
+            }]}})
+        return httpx.Response(200, json={"candidates": [{"finishReason": "STOP", "content": {
+            "parts": [{"text": '{"candidates":[]}'}],
+        }}]})
+
+    quota = PersistentQuota(config, transport=httpx.MockTransport(reserve))
+    provider = BudgetedProvider(config, RequestLimits(), GeminiProvider(config, transport=httpx.MockTransport(respond)), quota)
+    async def run():
+        return await extract_requirements([source], settings=config, provider=provider)
+    if len(expected_keys) == 2:
+        assert asyncio.run(run()).candidates == []
+    else:
+        with pytest.raises((ProviderConfigurationError, ProviderRateLimited, ProviderUnavailable, RequestThrottled)):
+            asyncio.run(run())
+    assert keys == expected_keys
+    assert len(reservations) == len(keys) + int(deny_second)
 
 
 def test_extracts_with_gemini_and_preserves_source_and_schema():
