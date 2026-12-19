@@ -9,12 +9,14 @@ from ..config.settings import Settings
 
 # Check and record all windows together. The Redis clock is shared across
 # backend instances, cold starts, and deployments.
-# Return zero for admission, a positive wait for throttling, or a negative
-# wait for the daily limit so the API can distinguish the two without a second read.
+# A negative wait denotes the daily limit. An offset above one day denotes
+# the input budget. Other positive waits denote the request-minute limit.
+INPUT_BUDGET_OFFSET = 86_400
 RESERVE = """
 local clock = redis.call('TIME')
 local now = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
 local retry = 0
+local input_retry = 0
 local daily_exhausted = false
 local input_cost = tonumber(ARGV[#KEYS * 2 + 2])
 for i, key in ipairs(KEYS) do
@@ -30,7 +32,7 @@ for i, key in ipairs(KEYS) do
         for j = 1, #entries, 2 do
             if total <= limit then break end
             total = total - tonumber(string.match(entries[j], ':(%d+)$'))
-            retry = math.max(retry, math.ceil((tonumber(entries[j + 1]) + window - now) / 1000))
+            input_retry = math.ceil((tonumber(entries[j + 1]) + window - now) / 1000)
         end
     else
         local count = redis.call('ZCARD', key)
@@ -41,7 +43,8 @@ for i, key in ipairs(KEYS) do
         end
     end
 end
-if daily_exhausted then return -retry end
+if daily_exhausted then return -math.max(retry, input_retry) end
+if input_retry > 0 and input_retry >= retry then return 86400 + input_retry end
 if retry > 0 then return retry end
 for i, key in ipairs(KEYS) do
     local member = ARGV[1]
@@ -81,7 +84,7 @@ class PersistentQuota:
                 response.raise_for_status()
                 body = response.json()
                 wait = body.get("result") if isinstance(body, dict) else None
-                if type(wait) is not int or not -86_400 <= wait <= 86_400 or "error" in body:
+                if type(wait) is not int or not -86_400 <= wait <= INPUT_BUDGET_OFFSET + 60 or "error" in body:
                     raise QuotaUnavailable
                 return wait
         except (httpx.HTTPError, ValueError):
@@ -89,7 +92,7 @@ class PersistentQuota:
 
     async def client_wait(self, client_id: str) -> int:
         wait = await self._reserve((f"client:{client_id}", 60, self.settings.rate_limit_client_per_minute))
-        if wait < 0:
+        if not 0 <= wait <= 60:
             raise QuotaUnavailable
         return wait
 
