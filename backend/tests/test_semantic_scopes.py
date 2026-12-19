@@ -1,6 +1,7 @@
 import json
 
 import pytest
+from app.engine.missing_decision_analyser import _deduplicate_milestones
 
 from app.config.categories import Category
 from app.engine.clarification_question_generator import generate_clarification_questions
@@ -69,6 +70,33 @@ def test_model_grouping_does_not_turn_different_verified_obligations_into_a_conf
     schedule = [row for row in decisions.requirements if row.category == Category.TIMELINE]
     assert len(schedule) == 2 and all(row.status == "confirmed" for row in schedule)
     assert {tuple(e.quote for e in row.evidence) for row in schedule} == {(handoff,), (delivery,)}
+
+
+@pytest.mark.parametrize("other,expected", [
+    ("Testing by 2 March 2027.", "confirmed"),
+    ("Testing by 3 March 2027.", "unclear"),
+    ("Migration by 2 March 2027.", "confirmed"),
+])
+def test_combined_milestone_schedule_removes_only_confirmed_exact_components(other, expected):
+    schedule = "Development by 1 March 2027, testing by 2 March 2027, and final deployment by 4 March 2027."
+    component = "testing by 2 March 2027"
+    source = prepare_original(f"{schedule}\n{other}")
+    candidates = [RequirementCandidate(
+        category="timeline", basis="explicit", statement=quote, ambiguity=None, potential_conflict=None,
+        evidence=[CandidateQuote(source_id=source.source_id, quote=quote)],
+    ) for quote in (schedule, component, other)]
+    result = analyse_missing_decisions(candidates, [source])
+    combined = next(r for r in result.requirements if r.requirement == schedule)
+    assert combined.status == expected
+    assert all(source.text[e.start:e.end] == e.quote for r in result.requirements for e in r.evidence)
+    if other.startswith("Migration"):
+        assert any(r.requirement == other for r in result.requirements)
+        assert not any(r.requirement == component for r in result.requirements)
+        assert any(e.quote == component for e in combined.evidence)
+    if expected == "unclear":
+        assert any(r.status == "unclear" and any(e.quote == other for e in r.evidence)
+                   for r in result.requirements)
+    assert _deduplicate_milestones(list(result.requirements)) == list(result.requirements)
 
 
 @pytest.mark.parametrize("technology,budget,delivery", [
