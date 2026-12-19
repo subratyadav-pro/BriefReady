@@ -106,6 +106,41 @@ def _candidate_key(candidate: RequirementCandidate) -> str:
     return _normalise(candidate.statement) or candidate.statement.casefold()
 
 
+def _deduplicate_milestones(requirements: list[Requirement]) -> list[Requirement]:
+    """Keep the combined schedule ID and preserve evidence for its exact component rows."""
+    schedules = [
+        (index, dates) for index, item in enumerate(requirements)
+        if item.category == Category.TIMELINE and item.status == RequirementStatus.CONFIRMED
+        and (dates := milestone_dates(item.requirement)) and len(dates) > 1
+        and all(len(values) == 1 for values in dates.values())
+    ]
+    redundant = set()
+    for index, item in enumerate(requirements):
+        if (item.category != Category.TIMELINE or item.status != RequirementStatus.CONFIRMED
+                or not item.id.startswith("extracted:timeline:") or not item.evidence):
+            continue
+        dates = milestone_dates(item.requirement)
+        if len(dates) != 1:
+            continue
+        scope, values = next(iter(dates.items()))
+        for target, schedule_dates in schedules:
+            schedule = requirements[target]
+            # Scope and dates alone cannot distinguish "by" from "on".
+            # Require a verbatim component inside a verified schedule span.
+            if schedule_dates.get(scope) != values or not any(
+                part.source_id == whole.source_id and whole.start <= part.start < part.end <= whole.end
+                and part.quote.strip().rstrip(".!") == item.requirement.strip().rstrip(".!")
+                for part in item.evidence for whole in schedule.evidence
+            ):
+                continue
+            evidence = list({(span.source_id, span.start, span.end): span
+                             for span in [*schedule.evidence, *item.evidence]}.values())
+            requirements[target] = schedule.model_copy(update={"evidence": evidence})
+            redundant.add(index)
+            break
+    return [item for index, item in enumerate(requirements) if index not in redundant]
+
+
 def _slot(candidate: RequirementCandidate, slots: tuple[str, ...], passages: Sequence[str]) -> str | None:
     if numeric_dimension(candidate.category, candidate.statement) != "primary":
         return None
@@ -542,6 +577,7 @@ def analyse_missing_decisions(
 
     requirements.extend(_confirmed_or_unclear(grouped[key]) for key in sorted(grouped))
     requirements.extend(_confirmed_or_unclear(linked_core[key]) for key in sorted(linked_core))
+    requirements = _deduplicate_milestones(requirements)
     merged_exclusions = {(span.source_id, span.quote) for item in requirements
                          if database_value(item.requirement) and item.status == RequirementStatus.UNCLEAR
                          for span in item.evidence if database_exclusion(span.quote)}
