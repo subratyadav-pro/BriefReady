@@ -203,7 +203,7 @@ def _gemini_error_details(response: httpx.Response, detail_type: str, *, status:
 
 
 def _gemini_key_rejected(response: httpx.Response, *, recoverable_only: bool = False) -> bool:
-    reasons = {"API_KEY_INVALID", "API_KEY_EXPIRED"}
+    reasons = {"API_KEY_INVALID", "API_KEY_EXPIRED", "API_KEY_REVOKED"}
     if not recoverable_only:
         reasons.update(("API_KEY_SERVICE_BLOCKED", "API_KEY_HTTP_REFERRER_BLOCKED", "API_KEY_IP_ADDRESS_BLOCKED"))
     return any(

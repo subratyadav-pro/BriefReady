@@ -111,7 +111,8 @@ async def build_decisions(
     )
     verified = {(span.source_id, span.start, span.end, span.quote)
                 for item in decisions.requirements if item.status == RequirementStatus.CONFIRMED
-                for span in item.evidence if item.requirement.strip() == span.quote.strip()}
+                for span in item.evidence
+                if span.quote.strip() in {statement.strip() for statement in item.requirement.split(" / ")}}
     source_incomplete = extraction._coverage_limited and (
         not extraction._uncovered or not all(_verified_passage(passage, verified) for passage in extraction._uncovered)
     )
